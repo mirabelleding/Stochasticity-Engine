@@ -347,8 +347,18 @@ def fit_latent(
     )
 
     def objective(vector: np.ndarray) -> float:
-        likelihood, _ = evaluate(*unpack(vector))
-        return float(-likelihood + penalty(vector))
+        if not np.all(np.isfinite(vector)):
+            return np.inf
+
+        try:
+            with np.errstate(over="raise", invalid="raise"):
+                likelihood, _ = evaluate(*unpack(vector))
+                loss = -likelihood + penalty(vector)
+
+        except (FloatingPointError, np.linalg.LinAlgError):
+            return np.inf
+
+        return float(loss) if np.isfinite(loss) else np.inf
 
     results = []
 

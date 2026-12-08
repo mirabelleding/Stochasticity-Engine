@@ -4,7 +4,6 @@ import numpy as np
 from scipy.linalg import eig
 from scipy.optimize import approx_fprime
 
-
 BRANCHING_LIMIT = 1 - 1e-6
 
 

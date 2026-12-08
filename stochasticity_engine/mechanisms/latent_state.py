@@ -25,7 +25,7 @@ def stationary_distribution(q: np.ndarray) -> np.ndarray:
 def _constant_step(
     probabilities: np.ndarray,
     q: np.ndarray,
-    hazard:np.ndarray,
+    hazard: np.ndarray,
     duration: float,
 ) -> tuple[np.ndarray, float]:
     killed = q - np.diag(hazard)
@@ -45,10 +45,14 @@ def _constant_step(
     mass = np.maximum(mass, 0.)
     total = mass.sum()
 
+    if not np.isfinite(total):
+        raise FloatingPointError("Non-finite latent-state mass.")
+
     if total == 0.:
         # Reducible generators can have inaccessible, slowly decaying states.
         p, left = _constant_step(probabilities, q, hazard, duration / 2)
         p, right = _constant_step(p, q, hazard, duration / 2)
+
         return p, left + right
 
     return mass / total, float(np.log(total) + shift * duration)
@@ -61,11 +65,16 @@ def _trend_step(
     duration: float,
     slope: float,
 ) -> tuple[np.ndarray, float]:
+    # A common hazard affects survival but not the normalized state.
+    common = hazard.min()
+    relative = hazard - common
+
     # Normalized forward equation: p' = pQ - p*h + p*E[h].
     # The log-survival derivative is -E[h].
     def derivative(t: float, y: np.ndarray) -> np.ndarray:
-        p = y[:-1]
-        h = hazard * np.exp(slope * t)
+        # Keep the ODE on the probability simplex despite numerical drift.
+        p = y[:-1] / y[:-1].sum()
+        h = relative * np.exp(slope * t)
         mean = p @ h
 
         return np.r_[p @ q + p * (mean - h), -mean]
@@ -79,12 +88,25 @@ def _trend_step(
         atol=1e-12,
         t_eval=[duration],
     )
+
     if not result.success:
-        raise RuntimeError(result.message)
+        raise FloatingPointError(result.message)
 
     p = np.maximum(result.y[:-1, -1], 0.)
+    total = p.sum()
+    log_survival = (
+        result.y[-1, -1]
+        - common * duration * exprel(slope * duration)
+    )
 
-    return p / p.sum(), float(result.y[-1, -1])
+    if (
+        not np.isfinite(total)
+        or total <= 0.
+        or not np.isfinite(log_survival)
+    ):
+        raise FloatingPointError("Invalid latent-state ODE solution.")
+
+    return p / total, float(log_survival)
 
 
 def filter_states(
@@ -98,6 +120,9 @@ def filter_states(
     return_states: bool = False,
 ) -> tuple[float, np.ndarray]:
     # Row-vector filtering; emission rows correspond to boundary timestamps.
+    if not np.all(np.isfinite(initial)):
+        raise FloatingPointError("Non-finite initial latent-state probabilities.")
+
     p = initial
     likelihood = 0.
     states = np.empty_like(log_emissions) if return_states else None
@@ -121,6 +146,13 @@ def filter_states(
 
             else:
                 p, increment = _constant_step(p, q, hazard, duration)
+
+            if (
+                not np.all(np.isfinite(p))
+                or not np.isfinite(increment)
+            ):
+                raise FloatingPointError("Non-finite latent-state propagation.")
+
             likelihood += increment
 
         if np.any(emission):

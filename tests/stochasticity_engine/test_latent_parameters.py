@@ -4,7 +4,6 @@ from itertools import product
 
 import numpy as np
 import pytest
-
 from stochasticity_engine.core.parameters import parameter_blocks
 from stochasticity_engine.inference import latent
 from stochasticity_engine.inference.branching import mean_batch_sizes
