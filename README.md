@@ -620,5 +620,9 @@ Log-likelihood and AIC assess historical model fit, while forecast log loss eval
   Statistical inference, model diagnostics, comparison, and
   out-of-sample validation.
 
+## Advent
+
+> The increasing prevalence of Kafkaesque occurrences in the surrounding environments has culminated in considerable frustration and exasperation, along with occasional existential reflection; perhaps knowing the probability of their happenstance and underlying dynamics might offer some degree of "certainty" and psychological consolation.
+
 ## License
 BSD 3-Clause License © MI77-LAB
