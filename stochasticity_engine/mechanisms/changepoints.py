@@ -21,7 +21,10 @@ def split_exposure(
     first = changepoint_index(starts, changepoints)
     counts = np.searchsorted(changepoints, ends, side="left") - first + 1
     rows = np.repeat(np.arange(len(starts)), counts)
-    offsets = np.arange(rows.size) - np.repeat(np.cumsum(counts) - counts, counts)
+    offsets = np.arange(rows.size) - np.repeat(
+        np.cumsum(counts) - counts,
+        counts,
+    )
     regimes = first[rows] + offsets
 
     dtype = np.result_type(starts.dtype, ends.dtype, changepoints.dtype)

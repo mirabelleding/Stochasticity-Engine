@@ -1,0 +1,403 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import NamedTuple
+
+import numpy as np
+from scipy.optimize import OptimizeResult, minimize
+
+from stochasticity_engine.core.parameters import parameter_slices
+from stochasticity_engine.inference.latent_parameters import prepare_latent_parameters
+from stochasticity_engine.mechanisms.changepoints import changepoint_index
+from stochasticity_engine.mechanisms.excitation import (
+    excitation_terms,
+    prepare_excitation,
+)
+from stochasticity_engine.mechanisms.latent_state import (
+    filter_states,
+    stationary_distribution,
+)
+from stochasticity_engine.mechanisms.periodicity import weekly_hour_index
+from stochasticity_engine.mechanisms.trend import elapsed_hours
+
+
+class LatentFit(NamedTuple):
+    rates: np.ndarray
+    params: np.ndarray
+    generator: np.ndarray
+    multipliers: np.ndarray
+    mark_probabilities: tuple[np.ndarray, ...]
+    alpha: np.ndarray | None
+    beta: float | None
+    terminal_excitation: np.ndarray | None
+    log_likelihood: float
+    temporal_log_likelihood: float
+    timestamps: np.ndarray
+    filtered_states: np.ndarray
+    origin: np.datetime64
+    trend_scale_hours: float
+    optimization: OptimizeResult
+
+
+def _boundaries(
+    timestamps: np.ndarray, starts: np.ndarray, ends: np.ndarray,
+    calendar: bool, changepoints: np.ndarray | None,
+) -> np.ndarray:
+    boundaries = np.unique(
+        np.concatenate((timestamps, starts, ends))
+    )
+
+    if changepoints is not None:
+        cuts = changepoints[
+            (changepoints > boundaries[0]) &
+            (changepoints < boundaries[-1])
+        ]
+        boundaries = np.union1d(boundaries, cuts)
+
+    if calendar:
+        # Only subdivide exposed spans; no calendar effect during complete absence.
+        edges = np.unique(
+            np.concatenate((starts, ends))
+        )
+
+        changes = np.bincount(
+            np.searchsorted(edges, starts),
+            minlength=len(edges),
+        )
+        changes -= np.bincount(
+            np.searchsorted(edges, ends),
+            minlength=len(edges),
+        )
+
+        active = np.cumsum(changes)[:-1] > 0
+        begin = (
+            edges[:-1][active].astype("datetime64[h]")
+            + np.timedelta64(1, "h")
+        )
+        finish = edges[1:][active].astype("datetime64[h]")
+        hours = [
+            np.arange(a, b + np.timedelta64(1, "h"))
+            for a, b in zip(begin, finish)
+        ]
+
+        if hours:
+            boundaries = np.union1d(
+                boundaries,
+                np.concatenate(hours),
+            )
+
+    return boundaries
+
+
+def prepare_latent(
+    timestamps: np.ndarray,
+    event_dimensions: np.ndarray,
+    starts: np.ndarray,
+    ends: np.ndarray,
+    interval_dimensions: np.ndarray,
+    n_dimensions: int,
+    *,
+    calendar: bool = False,
+    trend: bool = False,
+    changepoints: np.ndarray | None = None,
+    arrival_mask: np.ndarray | None = None,
+    mark_codes: Sequence[np.ndarray] = (),
+    excitation: bool = False,
+    timeline: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int, float] | None = None,
+) -> tuple[Callable, np.ndarray, np.datetime64, float]:
+    boundaries = _boundaries(
+        timestamps, starts, ends,
+        calendar, changepoints,
+    )
+    origin = boundaries[0]
+    scale = (
+        float(elapsed_hours(boundaries[-1], origin))
+        if trend else 1.
+    )
+
+    durations = (
+        np.diff(boundaries)
+        / np.timedelta64(1, "h")
+    )
+
+    times = (
+        elapsed_hours(boundaries, origin) / scale
+        if trend else None
+    )
+
+    arrivals = (
+        np.arange(len(timestamps))
+        if arrival_mask is None
+        else np.flatnonzero(arrival_mask)
+    )
+
+    event_rows = np.searchsorted(boundaries, timestamps)
+    arrival_rows, arrival_dims = (
+        event_rows[arrivals],
+        event_dimensions[arrivals],
+    )
+
+    start_rows = np.searchsorted(boundaries, starts)
+    end_rows = np.searchsorted(boundaries, ends)
+
+    # Exposure groups store active dimensions only when the active set changes.
+    changes = np.unique(
+        np.r_[0, start_rows, end_rows,
+              len(boundaries) - 1]
+    )
+
+    start_groups = np.searchsorted(changes, start_rows)
+    end_groups = np.searchsorted(changes, end_rows)
+    groups = np.searchsorted(
+        changes,
+        np.arange(len(durations)),
+        side="right"
+    ) - 1
+
+    # Sparse boundary updates, then sum active rates without subtracting large rates.
+    order = np.argsort(
+        np.r_[start_groups, end_groups],
+        kind="stable",
+    )
+
+    group_rows = np.r_[start_groups, end_groups][order]
+    offsets = np.searchsorted(
+        group_rows,
+        np.arange(len(changes) + 1),
+    )
+    dims = np.tile(interval_dimensions, 2)[order]
+    updates = np.r_[
+        np.ones(len(starts), dtype=np.int64),
+        -np.ones(len(ends), dtype=np.int64)
+    ][order]
+
+    cal, tr, cp = parameter_slices(
+        calendar, trend, 0
+        if changepoints is None
+        else len(changepoints)
+    )
+
+    if calendar:
+        weekdays, hours = np.divmod(weekly_hour_index(boundaries), 24)
+
+    if cp.start != cp.stop:
+        regimes = changepoint_index(boundaries, changepoints)
+
+    if excitation and timeline is None:
+        timeline = prepare_excitation(
+            timestamps, event_dimensions,
+            starts, ends, interval_dimensions,
+        )
+
+    def evaluate(
+        rates: np.ndarray, params: np.ndarray, q: np.ndarray, multipliers: np.ndarray,
+        log_marks: Sequence[np.ndarray] = (), alpha: np.ndarray | None = None,
+        beta: float | None = None, *, return_states: bool = False,
+    ) -> tuple[float, np.ndarray]:
+        log_multiplier = np.zeros(len(boundaries))
+        if calendar:
+            log_multiplier += params[cal][weekdays] + params[cal][7 + hours]
+
+        if trend:
+            log_multiplier += params[tr][0] * times
+
+        if cp.start != cp.stop:
+            log_multiplier += np.r_[0., params[cp]][regimes]
+        slope = float(params[tr][0] / scale) if trend else 0.
+        active = np.zeros(n_dimensions, dtype=np.int64)
+        total_rates = np.empty(len(changes) - 1)
+
+        for i in range(len(total_rates)):
+            lo, hi = offsets[i:i + 2]
+            np.add.at(active, dims[lo:hi], updates[lo:hi])
+            total_rates[i] = rates @ active
+
+        baseline = np.exp(log_multiplier)
+        hazards = (
+            (
+                total_rates[groups]
+                * baseline[:-1]
+            )[:, None]
+            * multipliers
+        )
+
+        intensity = (
+            (
+                rates[arrival_dims]
+                * baseline[arrival_rows]
+            )[:, None]
+            * multipliers
+        )
+        integrated = 0.
+
+        if timeline is not None:
+            events, integral, _ = excitation_terms(*timeline, alpha, beta)
+            intensity += events[arrivals, None]
+            integrated = integral.sum()
+
+        emissions = np.zeros((len(boundaries), len(q)))
+
+        with np.errstate(divide="ignore"):
+            np.add.at(
+                emissions,
+                arrival_rows,
+                np.log(intensity),
+            )
+
+        for codes, log_probabilities in zip(mark_codes, log_marks):
+            # Every occurrence emits its mark, including nonrepresentative batch members.
+            np.add.at(
+                emissions, event_rows,
+                log_probabilities[:, event_dimensions, codes].T
+            )
+
+        likelihood, states = filter_states(
+            q, stationary_distribution(q),
+            durations, hazards, emissions,
+            slope=slope, return_states=return_states,
+        )
+        # State-independent excitation survival is a common scalar factor.
+        return likelihood - integrated, states
+
+    return evaluate, boundaries, origin, scale
+
+
+def fit_latent(
+    timestamps: np.ndarray,
+    event_dimensions: np.ndarray,
+    starts: np.ndarray,
+    ends: np.ndarray,
+    interval_dimensions: np.ndarray,
+    n_dimensions: int,
+    *,
+    states: int = 2,
+    modulate_baseline: bool = True,
+    modulate_marks: bool = True,
+    calendar: bool = False,
+    trend: bool = False,
+    changepoints: np.ndarray | None = None,
+    arrival_mask: np.ndarray | None = None,
+    mark_codes: Sequence[np.ndarray] = (),
+    n_categories: Sequence[int] = (),
+    excitation: bool = False,
+    cross_excitation: bool = False,
+    regularization: float = 1.,
+    mark_regularization: float = 1.,
+    maxiter: int = 1000,
+) -> LatentFit:
+    if (
+        states < 2
+        or not (
+            modulate_baseline
+            or (modulate_marks and mark_codes)
+        )
+    ):
+        raise ValueError("Latent states must modulate baseline or observed marks.")
+
+    if len(mark_codes) != len(n_categories):
+        raise ValueError("Each mark requires its category count.")
+
+    excitation = excitation or cross_excitation
+    timeline = (
+        prepare_excitation(
+            timestamps, event_dimensions,
+            starts, ends, interval_dimensions,
+        )
+        if excitation else None
+    )
+    evaluate, boundaries, origin, scale = prepare_latent(
+        timestamps, event_dimensions,
+        starts, ends,
+        interval_dimensions, n_dimensions,
+        calendar=calendar, trend=trend,
+        changepoints=changepoints,
+        arrival_mask=arrival_mask,
+        mark_codes=mark_codes,
+        excitation=excitation,
+        timeline=timeline,
+    )
+    arrival_dims = (
+        event_dimensions
+        if arrival_mask is None
+        else event_dimensions[arrival_mask]
+    )
+
+    totals = np.bincount(arrival_dims, minlength=n_dimensions)
+    exposure = np.bincount(
+        interval_dimensions,
+        weights=(ends - starts) / np.timedelta64(1, "h"),
+        minlength=n_dimensions,
+    )
+
+    _, _, cp = parameter_slices(
+        calendar, trend,
+        0 if changepoints is None else len(changepoints),
+    )
+    unpack, penalty, bounds, constraints, initialize = prepare_latent_parameters(
+        event_dimensions, totals, exposure, states, cp.stop,
+        modulate_baseline=modulate_baseline,
+        modulate_marks=modulate_marks,
+        calendar=calendar,
+        mark_codes=mark_codes,
+        n_categories=n_categories,
+        excitation=excitation,
+        cross_excitation=cross_excitation,
+        regularization=regularization,
+        mark_regularization=mark_regularization,
+    )
+
+    def objective(vector: np.ndarray) -> float:
+        likelihood, _ = evaluate(*unpack(vector))
+        return float(-likelihood + penalty(vector))
+
+    results = []
+
+    for contrast, dwell, decay in (
+        (2., 24., 1 / 24),
+        (5., 168., 1.),
+    ):
+        result = minimize(
+            objective,
+            initialize(contrast, dwell, decay),
+            method="SLSQP" if cross_excitation else "L-BFGS-B",
+            bounds=bounds,
+            constraints=constraints,
+            options={"maxiter": maxiter, "eps": 1e-6},
+        )
+
+        if (
+            result.success
+            and np.isfinite(result.fun)
+            and all(c["fun"](result.x) >= -1e-8 for c in constraints)
+        ):
+            results.append(result)
+
+    if not results:
+        raise RuntimeError("Latent-state estimation failed to converge.")
+
+    result = min(results, key=lambda r: r.fun)
+
+    rates, params, q, multipliers, log_marks, alpha, beta = unpack(result.x)
+
+    ll, filtered = evaluate(
+        rates, params, q, multipliers,
+        log_marks, alpha, beta, return_states=True
+    )
+
+    temporal, _ = evaluate(rates, params, q, multipliers, (), alpha, beta)
+
+    order = np.argsort(multipliers, kind="stable")
+    terminal = None
+
+    if timeline is not None:
+        _, _, terminal = excitation_terms(*timeline, alpha, beta)
+
+    return LatentFit(
+        rates, params, q[np.ix_(order, order)],
+        multipliers[order],
+        tuple(np.exp(m[order]) for m in log_marks),
+        alpha, beta, terminal,
+        ll, temporal, boundaries,
+        filtered[:, order], origin,
+        scale, result,
+    )

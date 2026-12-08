@@ -6,7 +6,7 @@ import numpy as np
 import polars as pl
 
 if TYPE_CHECKING:
-    from .inputs import Inputs
+    from stochasticity_engine.core.inputs import Inputs
 
 
 def prepare_exposure(inputs: Inputs):
@@ -23,13 +23,21 @@ def prepare_exposure(inputs: Inputs):
         dtype = pl.Enum(labels.cast(pl.String).to_list())
 
         event_dimensions = (
-            occurrences[dimension].cast(pl.String).cast(dtype)
-            .to_physical().cast(pl.Int64).to_numpy()
+            occurrences[dimension]
+            .cast(pl.String)
+            .cast(dtype)
+            .to_physical()
+            .cast(pl.Int64)
+            .to_numpy()
         )
 
         interval_dimensions = (
-            exposure[dimension].cast(pl.String).cast(dtype)
-            .to_physical().cast(pl.Int64).to_numpy()
+            exposure[dimension]
+            .cast(pl.String)
+            .cast(dtype)
+            .to_physical()
+            .cast(pl.Int64)
+            .to_numpy()
         )
 
     # Subtract timestamps before converting to floating-point hours.

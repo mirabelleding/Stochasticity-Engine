@@ -3,7 +3,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from scipy.integrate import quad
-
 from stochasticity_engine.inference.integrated_intensity import log_linear_integral
 from stochasticity_engine.mechanisms.trend import elapsed_hours, linear_log_trend
 

@@ -3,13 +3,14 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from scipy.integrate import quad
-
 from stochasticity_engine.inference.integrated_intensity import log_linear_integral
 from stochasticity_engine.inference.log_likelihood import temporal_log_likelihood
 from stochasticity_engine.mechanisms.baseline import fit_baseline
-from stochasticity_engine.mechanisms.changepoints import changepoint_index, split_exposure
+from stochasticity_engine.mechanisms.changepoints import (
+    changepoint_index,
+    split_exposure,
+)
 from stochasticity_engine.mechanisms.trend import elapsed_hours, linear_log_trend
-
 
 ORIGIN = np.datetime64("2026-01-01T00:00:00", "h")
 

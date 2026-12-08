@@ -20,5 +20,9 @@ def log_linear_integral(
 ) -> np.ndarray:
     # Integral exp(c + beta*t) dt; anchor at the larger endpoint exponent.
     change = slope * durations
-    log_peak = log_multiplier + slope * start_hours + np.maximum(change, 0.0)
+    log_peak = (
+        log_multiplier
+        + slope * start_hours
+        + np.maximum(change, 0.0)
+    )
     return np.exp(log_peak) * (durations * exprel(-np.abs(change)))

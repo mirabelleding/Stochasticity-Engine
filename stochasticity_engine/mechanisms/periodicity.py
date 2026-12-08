@@ -8,7 +8,11 @@ HOUR = np.timedelta64(1, "h")
 
 def weekly_hour_index(timestamps: np.ndarray) -> np.ndarray:
     # Unix epoch was Thursday; Monday 00:00 is weekly hour zero.
-    return (timestamps.astype("datetime64[h]", copy=False).astype(np.int64) + 72) % WEEK_HOURS
+    return (
+        timestamps.astype("datetime64[h]", copy=False)
+        .astype(np.int64)
+        + 72
+    ) % WEEK_HOURS
 
 
 def calendar_counts(
@@ -17,9 +21,10 @@ def calendar_counts(
     n_dimensions: int,
 ) -> np.ndarray:
     indices = event_dimensions * WEEK_HOURS + weekly_hour_index(timestamps)
-    return np.bincount(indices, minlength=n_dimensions * WEEK_HOURS).reshape(
-        n_dimensions, 7, 24
-    )
+    return np.bincount(
+        indices,
+        minlength=n_dimensions * WEEK_HOURS,
+    ).reshape(n_dimensions, 7, 24)
 
 
 def calendar_exposure(
