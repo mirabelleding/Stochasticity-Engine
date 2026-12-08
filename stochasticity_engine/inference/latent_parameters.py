@@ -10,6 +10,7 @@ from stochasticity_engine.inference.branching import (
     BRANCHING_LIMIT,
     mean_batch_sizes,
     spectral_radius,
+    spectral_radius_gradient,
 )
 from stochasticity_engine.mechanisms.latent_state import generator
 from stochasticity_engine.mechanisms.marks import fit_categorical
@@ -114,6 +115,7 @@ def prepare_latent_parameters(
     cross_excitation: bool,
     regularization: float,
     mark_regularization: float,
+    return_gradient: bool = False,
 ):
     active = totals > 0
     empirical = totals[active] / exposure[active]
@@ -215,8 +217,18 @@ def prepare_latent_parameters(
         matrix[enabled] = vector[branching]
         return BRANCHING_LIMIT - spectral_radius(matrix * mean_sizes)
 
+    def stability_gradient(vector: np.ndarray) -> np.ndarray:
+        matrix = np.zeros(enabled.shape)
+        matrix[enabled] = vector[branching]
+        gradient = np.zeros_like(vector)
+        gradient[branching] = (
+            -spectral_radius_gradient(matrix * mean_sizes) * mean_sizes
+        )[enabled]
+
+        return gradient
+
     constraints = (
-        ({"type": "ineq", "fun": stability},)
+        ({"type": "ineq", "fun": stability, "jac": stability_gradient},)
         if cross_excitation
         else ()
     )
@@ -254,5 +266,50 @@ def prepare_latent_parameters(
             initial = np.r_[initial, matrix[enabled], np.log(decay)]
 
         return initial
+
+    def pullback(
+        vector: np.ndarray,
+        parameters: tuple, gradients: tuple,
+    ) -> np.ndarray:
+        rates, params, q, multipliers, log_marks, alpha, beta = parameters
+        dr, dp, dq, dc, dm, da, db = gradients
+        gradient = np.zeros_like(vector)
+        gradient[baseline] = -dr[active] * rates[active]
+        gradient[mechanisms] = -dp
+
+        if calendar:
+            gradient[mechanisms][:31] += regularization * params[:31]
+
+        if modulate_baseline:
+            gradient[contrast] = -dc[1:] * multipliers[1:]
+
+        gradient[transition] = -(
+            (dq - np.diag(dq)[:, None]) * q
+        )[off_diagonal]
+
+        if modulate_marks:
+            cursor = marks.start
+
+            for counts, probabilities in zip(dm, log_marks):
+                counts = counts[:, active]
+                probabilities = np.exp(probabilities[:, active])
+                logits = (
+                    counts - counts.sum(axis=-1, keepdims=True) * probabilities
+                )[..., :-1]
+                gradient[cursor:cursor + logits.size] = -logits.ravel()
+                cursor += logits.size
+
+            gradient[marks] += mark_regularization * (
+                vector[marks] - mark_reference
+            )
+
+        if excitation:
+            gradient[branching] = -beta * da[enabled]
+            gradient[decay] = -(db + np.sum(da * alpha))
+
+        return gradient
+
+    if return_gradient:
+        return unpack, penalty, bounds, constraints, initialize, pullback
 
     return unpack, penalty, bounds, constraints, initialize

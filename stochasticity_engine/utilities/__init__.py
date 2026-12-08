@@ -1,5 +1,5 @@
-from .exposure import restrict_exposure
+from .exposure import refine_exposure
 
 __all__ = [
-    "restrict_exposure",
+    "refine_exposure",
 ]

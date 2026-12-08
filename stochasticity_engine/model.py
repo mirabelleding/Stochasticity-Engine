@@ -5,6 +5,12 @@ from typing import TYPE_CHECKING, Self
 
 import numpy as np
 
+from stochasticity_engine.forecast.prediction import (
+    Forecast,
+    Timestamp,
+    predict_process,
+    simulate_process,
+)
 from stochasticity_engine.inference.process import (
     MarkData,
     ProcessFit,
@@ -20,6 +26,8 @@ from stochasticity_engine.specifications import (
 )
 
 if TYPE_CHECKING:
+    import polars as pl
+
     from stochasticity_engine.core._types import RecordsInput
 
 
@@ -112,11 +120,54 @@ class TemporalPointProcess:
 
         return self
 
-    def predict(self, start, end):
-        raise NotImplementedError("Forecasting is not yet implemented.")
+    def predict(
+        self,
+        start: Timestamp,
+        end: Timestamp,
+        *,
+        n_simulations: int = 1000,
+        seed: int | None = None,
+        max_arrivals: int = 100_000,
+    ) -> Forecast:
+        return predict_process(
+            self.result, start, end,
+            calendar=self.periodicity is not None,
+            trend=self.trend is not None,
+            n_simulations=n_simulations,
+            seed=seed, max_arrivals=max_arrivals,
+        )
 
-    def simulate(self, start, end):
-        raise NotImplementedError("Simulation is not yet implemented.")
+    def simulate(
+        self,
+        start: Timestamp,
+        end: Timestamp,
+        *,
+        seed: int | None = None,
+        max_arrivals: int = 100_000,
+    ) -> pl.DataFrame:
+        import polars as pl
+
+        timestamps, dimensions, marks = simulate_process(
+            self.result, start, end,
+            calendar=self.periodicity is not None,
+            trend=self.trend is not None,
+            seed=seed, max_arrivals=max_arrivals,
+        )
+        mapping = self.inputs.columns_mapping
+        schema = self.inputs.occurrences.schema
+        columns = [pl.Series(mapping.timestamp, timestamps)]
+
+        if mapping.dimension is not None:
+            columns.append(pl.Series(
+                mapping.dimension,
+                [self.result.dimensions[i] for i in dimensions],
+                dtype=schema[mapping.dimension],
+            ))
+
+        for name, values in marks.items():
+            columns.append(pl.Series(name, values, dtype=schema[name]))
+
+        return pl.DataFrame(columns)
 
     def summary(self):
         raise NotImplementedError("Model summaries are not yet implemented.")

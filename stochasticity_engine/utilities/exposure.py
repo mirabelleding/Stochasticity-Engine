@@ -8,7 +8,7 @@ import polars as pl
 import polars.selectors as cs
 
 
-def restrict_exposure(
+def refine_exposure(
     occurrences: pl.DataFrame,
     exposure: pl.DataFrame,
     *,

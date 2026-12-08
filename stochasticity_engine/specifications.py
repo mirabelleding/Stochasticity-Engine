@@ -10,6 +10,8 @@ from warnings import catch_warnings, simplefilter
 
 import numpy as np
 
+from stochasticity_engine.utilities.timestamps import to_datetime64
+
 
 @dataclass(frozen=True)
 class Calendar:
@@ -90,7 +92,7 @@ class ChangePoint:
         try:
             with catch_warnings():
                 simplefilter("error", UserWarning)
-                dates = tuple(np.datetime64(t) for t in self.dates)
+                dates = tuple(to_datetime64(t) for t in self.dates)
 
         except (TypeError, ValueError, UserWarning) as exc:
             raise ValueError("Changepoints must be timezone-naive timestamps.") from exc

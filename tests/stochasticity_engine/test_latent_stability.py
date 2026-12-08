@@ -3,7 +3,6 @@ from itertools import product
 import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
-
 from stochasticity_engine.mechanisms.latent_state import (
     filter_states,
     generator,
@@ -122,9 +121,9 @@ def test_optimizer_rejects_failed_trial(monkeypatch):
 
     def minimize_with_trial(objective, initial, **kwargs):
         if not failed:
-            assert objective(initial) == np.inf
+            assert objective(initial)[0] == np.inf
 
-        assert objective(np.full_like(initial, np.nan)) == np.inf
+        assert objective(np.full_like(initial, np.nan))[0] == np.inf
 
         return minimize(objective, initial, **kwargs)
 

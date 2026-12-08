@@ -10,8 +10,13 @@ from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.inference.latent_parameters import prepare_latent_parameters
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
 from stochasticity_engine.mechanisms.excitation import (
+    excitation_gradient,
     excitation_terms,
     prepare_excitation,
+)
+from stochasticity_engine.mechanisms.latent_gradient import (
+    FilterGradient,
+    filter_gradient,
 )
 from stochasticity_engine.mechanisms.latent_state import (
     filter_states,
@@ -189,11 +194,100 @@ def prepare_latent(
             starts, ends, interval_dimensions,
         )
 
+    def differentiate(
+        result: FilterGradient,
+        rates: np.ndarray, params: np.ndarray, multipliers: np.ndarray,
+        baseline: np.ndarray, total_rates: np.ndarray,
+        hazards: np.ndarray, intensity: np.ndarray,
+        log_marks: Sequence[np.ndarray],
+        alpha: np.ndarray | None, beta: float | None,
+    ) -> tuple:
+        hazard_gradient = result.hazards
+        posterior = result.emissions
+        event_gradient = posterior[arrival_rows] / intensity
+        group_gradient = np.bincount(
+            groups,
+            weights=(hazard_gradient @ multipliers) * baseline[:-1],
+            minlength=len(total_rates),
+        )
+        cumulative = np.r_[0., np.cumsum(group_gradient)]
+        rate_gradient = np.bincount(
+            interval_dimensions,
+            weights=cumulative[end_groups] - cumulative[start_groups],
+            minlength=n_dimensions,
+        )
+        rate_gradient += np.bincount(
+            arrival_dims,
+            weights=(event_gradient @ multipliers) * baseline[arrival_rows],
+            minlength=n_dimensions,
+        )
+        multiplier_gradient = (
+            hazard_gradient.T @ (total_rates[groups] * baseline[:-1])
+            + event_gradient.T @ (
+                rates[arrival_dims] * baseline[arrival_rows]
+            )
+        )
+        log_gradient = np.zeros(len(boundaries))
+        log_gradient[:-1] = np.sum(
+            hazard_gradient * hazards, axis=1,
+        )
+        np.add.at(
+            log_gradient, arrival_rows,
+            (event_gradient @ multipliers)
+            * rates[arrival_dims] * baseline[arrival_rows],
+        )
+        parameter_gradient = np.zeros_like(params)
+
+        if calendar:
+            parameter_gradient[cal] = np.r_[
+                np.bincount(weekdays, weights=log_gradient, minlength=7),
+                np.bincount(hours, weights=log_gradient, minlength=24),
+            ]
+
+        if trend:
+            parameter_gradient[tr] = (
+                log_gradient @ times + result.slope / scale
+            )
+
+        if cp.start != cp.stop:
+            parameter_gradient[cp] = np.bincount(
+                regimes, weights=log_gradient,
+                minlength=cp.stop - cp.start + 1,
+            )[1:]
+
+        mark_gradients = []
+
+        for codes, log_probabilities in zip(mark_codes, log_marks):
+            counts = np.zeros_like(log_probabilities)
+            np.add.at(
+                counts.transpose(1, 2, 0),
+                (event_dimensions, codes), posterior[event_rows],
+            )
+            mark_gradients.append(counts)
+
+        amplitude_gradient = decay_gradient = None
+
+        if timeline is not None:
+            event_weights = np.zeros(len(timestamps))
+            event_weights[arrivals] = event_gradient.sum(axis=1)
+            amplitude_gradient, decay_gradient = excitation_gradient(
+                *timeline, alpha, beta, event_weights,
+            )
+            amplitude_gradient = -amplitude_gradient
+            decay_gradient = -decay_gradient
+
+        return (
+            rate_gradient, parameter_gradient, result.generator,
+            multiplier_gradient, tuple(mark_gradients),
+            amplitude_gradient, decay_gradient,
+        )
+
     def evaluate(
         rates: np.ndarray, params: np.ndarray, q: np.ndarray, multipliers: np.ndarray,
         log_marks: Sequence[np.ndarray] = (), alpha: np.ndarray | None = None,
         beta: float | None = None, *, return_states: bool = False,
-    ) -> tuple[float, np.ndarray]:
+        gradient: bool = False,
+    ) -> tuple[float, np.ndarray | tuple]:
         log_multiplier = np.zeros(len(boundaries))
         if calendar:
             log_multiplier += params[cal][weekdays] + params[cal][7 + hours]
@@ -250,6 +344,19 @@ def prepare_latent(
                 emissions, event_rows,
                 log_probabilities[:, event_dimensions, codes].T
             )
+
+        if gradient:
+            result = filter_gradient(
+                q, durations, hazards, emissions,
+                slope=slope, trend=trend,
+            )
+            derivatives = differentiate(
+                result, rates, params, multipliers,
+                baseline, total_rates, hazards, intensity,
+                log_marks, alpha, beta,
+            )
+
+            return result.log_likelihood - integrated, derivatives
 
         likelihood, states = filter_states(
             q, stationary_distribution(q),
@@ -333,7 +440,7 @@ def fit_latent(
         calendar, trend,
         0 if changepoints is None else len(changepoints),
     )
-    unpack, penalty, bounds, constraints, initialize = prepare_latent_parameters(
+    unpack, penalty, bounds, constraints, initialize, pullback = prepare_latent_parameters(
         event_dimensions, totals, exposure, states, cp.stop,
         modulate_baseline=modulate_baseline,
         modulate_marks=modulate_marks,
@@ -344,21 +451,27 @@ def fit_latent(
         cross_excitation=cross_excitation,
         regularization=regularization,
         mark_regularization=mark_regularization,
+        return_gradient=True,
     )
 
-    def objective(vector: np.ndarray) -> float:
+    def objective(vector: np.ndarray) -> tuple[float, np.ndarray]:
         if not np.all(np.isfinite(vector)):
-            return np.inf
+            return np.inf, np.zeros_like(vector)
 
         try:
-            with np.errstate(over="raise", invalid="raise"):
-                likelihood, _ = evaluate(*unpack(vector))
+            with np.errstate(over="raise", invalid="raise", divide="raise"):
+                parameters = unpack(vector)
+                likelihood, gradients = evaluate(*parameters, gradient=True)
                 loss = -likelihood + penalty(vector)
+                gradient = pullback(vector, parameters, gradients)
 
         except (FloatingPointError, np.linalg.LinAlgError):
-            return np.inf
+            return np.inf, np.zeros_like(vector)
 
-        return float(loss) if np.isfinite(loss) else np.inf
+        if not np.isfinite(loss) or not np.all(np.isfinite(gradient)):
+            return np.inf, np.zeros_like(vector)
+
+        return float(loss), gradient
 
     results = []
 
@@ -370,9 +483,10 @@ def fit_latent(
             objective,
             initialize(contrast, dwell, decay),
             method="SLSQP" if cross_excitation else "L-BFGS-B",
+            jac=True,
             bounds=bounds,
             constraints=constraints,
-            options={"maxiter": maxiter, "eps": 1e-6},
+            options={"maxiter": maxiter},
         )
 
         if (
