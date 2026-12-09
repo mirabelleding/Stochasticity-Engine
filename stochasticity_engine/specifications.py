@@ -13,8 +13,12 @@ import numpy as np
 from stochasticity_engine.utilities.timestamps import to_datetime64
 
 
+class Mechanism:
+    """Base type for stochastic mechanism specifications."""
+
+
 @dataclass(frozen=True)
-class Calendar:
+class Calendar(Mechanism):
     regularization: float = 1.
 
     def __post_init__(self) -> None:
@@ -23,12 +27,12 @@ class Calendar:
 
 
 @dataclass(frozen=True)
-class LinearTrend:
+class LinearTrend(Mechanism):
     pass
 
 
 @dataclass(frozen=True)
-class ExponentialKernel:
+class ExponentialKernel(Mechanism):
     cross_excitation: bool = False
 
     def __post_init__(self) -> None:
@@ -37,7 +41,7 @@ class ExponentialKernel:
 
 
 @dataclass(frozen=True)
-class MarkovChain:
+class MarkovChain(Mechanism):
     kind: Literal["ctmc"] = "ctmc"
     states: int = 2
     modulates: Sequence[Literal["baseline", "marks"]] = ("baseline",)
@@ -73,7 +77,7 @@ class MarkovChain:
 
 
 @dataclass(frozen=True)
-class BatchArrival:
+class BatchArrival(Mechanism):
     distribution: Literal["empirical"] = "empirical"
 
     def __post_init__(self) -> None:
@@ -82,7 +86,7 @@ class BatchArrival:
 
 
 @dataclass(frozen=True)
-class ChangePoint:
+class ChangePoint(Mechanism):
     dates: Sequence[str | date | np.datetime64]
 
     def __post_init__(self) -> None:

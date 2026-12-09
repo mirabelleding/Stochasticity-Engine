@@ -2,10 +2,9 @@ from datetime import date, datetime
 
 import numpy as np
 import pytest
-
-from stochasticity_engine.utilities.timestamps import to_datetime64
 from stochasticity_engine.forecast.prediction import _timestamp
 from stochasticity_engine.specifications import ChangePoint
+from stochasticity_engine.utilities.timestamps import to_datetime64
 
 
 @pytest.mark.filterwarnings("error::DeprecationWarning")

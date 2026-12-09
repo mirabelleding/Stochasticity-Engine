@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from numbers import Integral
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from warnings import catch_warnings, simplefilter
 
 import numpy as np
@@ -10,12 +11,16 @@ import xarray as xr
 from scipy.linalg import expm
 
 from stochasticity_engine.core.parameters import parameter_slices
-from stochasticity_engine.utilities.timestamps import to_datetime64
 from stochasticity_engine.forecast.simulation import simulate_arrivals
 from stochasticity_engine.inference.latent import LatentFit
 from stochasticity_engine.inference.process import ProcessFit
 from stochasticity_engine.mechanisms.periodicity import weekly_hour_index
 from stochasticity_engine.mechanisms.trend import elapsed_hours
+from stochasticity_engine.utilities.timestamps import to_datetime64
+
+if TYPE_CHECKING:
+    from plotly.graph_objects import Figure
+
 
 Timestamp = str | date | np.datetime64
 
@@ -28,6 +33,16 @@ class Forecast(NamedTuple):
     intensity: xr.DataArray
     mark_distribution: dict[str, xr.DataArray]
     n_simulations: int
+
+    def plot(
+        self,
+        output: str | Sequence[str] | None = None,
+        *,
+        show: bool = True,
+    ) -> dict[str, Figure]:
+        from stochasticity_engine.analysis.plots import plot_forecast
+
+        return plot_forecast(self, output, show=show)
 
 
 class Future(NamedTuple):

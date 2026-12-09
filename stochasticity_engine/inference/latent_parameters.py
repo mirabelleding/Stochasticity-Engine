@@ -23,6 +23,7 @@ def _prepare_marks(
     active: np.ndarray,
     states: int,
     modulate_marks: bool,
+    mark_smoothing: float = 0.,
 ) -> tuple[list[np.ndarray], list[np.ndarray]]:
     n_dimensions = len(active)
     n_active = int(active.sum())
@@ -44,6 +45,7 @@ def _prepare_marks(
         else:
             probabilities, _ = fit_categorical(
                 codes, event_dimensions, n_dimensions, k,
+                smoothing=mark_smoothing,
             )
 
             with np.errstate(divide="ignore"):
@@ -116,6 +118,7 @@ def prepare_latent_parameters(
     regularization: float,
     mark_regularization: float,
     return_gradient: bool = False,
+    mark_smoothing: float = 0.,
 ):
     active = totals > 0
     empirical = totals[active] / exposure[active]
@@ -132,6 +135,7 @@ def prepare_latent_parameters(
     references, fixed_marks = _prepare_marks(
         mark_codes, n_categories, event_dimensions,
         active, states, modulate_marks,
+        mark_smoothing=mark_smoothing,
     )
     mark_reference = (
         np.concatenate([r.ravel() for r in references])

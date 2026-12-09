@@ -86,6 +86,7 @@ def fit_process(
     latent: MarkovChain | None = None,
     batch: BatchArrival | None = None,
     changepoints: ChangePoint | None = None,
+    mark_smoothing: float = 0.,
 ) -> ProcessFit:
     n_dimensions = len(dimensions)
     cuts = (
@@ -145,6 +146,7 @@ def fit_process(
             cross_excitation=cross_excitation,
             arrival_mask=arrival_mask,
             mark_regularization=latent.mark_regularization,
+            mark_smoothing=mark_smoothing,
             maxiter=latent.maxiter,
             **options,
         )
@@ -180,6 +182,7 @@ def fit_process(
             probabilities, ll = fit_categorical(
                 data.codes, event_dimensions,
                 n_dimensions, len(data.categories),
+                smoothing=mark_smoothing,
             )
             marks[name] = MarkDistribution(data.categories, probabilities)
             mark_ll += ll

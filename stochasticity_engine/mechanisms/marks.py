@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NamedTuple
+from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 import numpy as np
+import polars as pl
 from scipy.special import xlogy
 
-if TYPE_CHECKING:
-    from stochasticity_engine.core.inputs import Inputs
+from stochasticity_engine.core.inputs import Inputs
 
 
 class MarkFit(NamedTuple):
@@ -20,20 +21,55 @@ def fit_categorical(
     dimensions: np.ndarray,
     n_dimensions: int,
     n_categories: int,
+    *,
+    smoothing: float = 0.,
 ) -> tuple[np.ndarray, float]:
     counts = np.bincount(
         dimensions * n_categories + codes,
         minlength=n_dimensions * n_categories,
     ).reshape(n_dimensions, n_categories)
-    totals = counts.sum(axis=1, keepdims=True)
-    # No observed marks means no estimated distribution for that dimension.
+    adjusted = counts + smoothing if smoothing else counts
+    totals = adjusted.sum(axis=1, keepdims=True)
+    # Without smoothing, unobserved dimensions have no fitted distribution.
     probabilities = np.divide(
-        counts, totals,
+        adjusted, totals,
         out=np.zeros_like(counts, dtype=float),
         where=totals > 0,
     )
 
     return probabilities, float(xlogy(counts, probabilities).sum())
+
+
+def encode_mark_support(
+    occurrences: pl.DataFrame,
+    marks: Sequence[str],
+    support: Mapping[str, Sequence[str | int]],
+) -> pl.DataFrame:
+    if unknown := set(support) - set(marks):
+        raise ValueError(f"Support specified for unknown marks: {sorted(unknown)}.")
+
+    for name, values in support.items():
+        if isinstance(values, str):
+            raise ValueError(f"Provide a sequence of categories for {name!r}.")
+
+        categories = tuple(str(value) for value in values)
+
+        if (
+            not categories
+            or any(value is None for value in values)
+            or len(set(categories)) != len(categories)
+        ):
+            raise ValueError(f"Support for {name!r} must contain distinct categories.")
+
+        column = occurrences[name].cast(pl.String)
+        unseen = set(column.unique().to_list()) - set(categories)
+
+        if unseen:
+            raise ValueError(f"Observed {name!r} categories outside support: {sorted(unseen)}.")
+
+        occurrences = occurrences.with_columns(column.cast(pl.Enum(categories)))
+
+    return occurrences
 
 
 def fit_marks(

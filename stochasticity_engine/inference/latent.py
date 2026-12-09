@@ -390,6 +390,7 @@ def fit_latent(
     cross_excitation: bool = False,
     regularization: float = 1.,
     mark_regularization: float = 1.,
+    mark_smoothing: float = 0.,
     maxiter: int = 1000,
 ) -> LatentFit:
     if (
@@ -451,6 +452,7 @@ def fit_latent(
         cross_excitation=cross_excitation,
         regularization=regularization,
         mark_regularization=mark_regularization,
+        mark_smoothing=mark_smoothing,
         return_gradient=True,
     )
 
