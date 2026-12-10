@@ -11,7 +11,7 @@ import xarray as xr
 from scipy.linalg import expm
 
 from stochasticity_engine.core.parameters import parameter_slices
-from stochasticity_engine.forecast.simulation import simulate_arrivals
+from stochasticity_engine.forecast.simulation import simulate_arrivals, simulate_paths
 from stochasticity_engine.inference.latent import LatentFit
 from stochasticity_engine.inference.process import ProcessFit
 from stochasticity_engine.mechanisms.periodicity import weekly_hour_index
@@ -339,20 +339,27 @@ def predict_process(
     times = times[output_rows]
     edges = future.boundaries[future.first:][output_rows]
     rng = np.random.default_rng(seed)
-    counts = np.zeros(n_simulations, dtype=np.int64)
-    hourly = np.zeros((n_simulations, len(times) - 1), dtype=np.int64)
-    first_arrivals = np.full(n_simulations, np.inf)
-    first_states = np.zeros((len(future.q), len(fitted.dimensions)))
-
-    for i in range(n_simulations):
-        path = _path(future, rng, max_arrivals)
-        counts[i] = path.sizes.sum()
-        bins = np.searchsorted(edges, path.times, side="right") - 1
-        np.add.at(hourly[i], bins, path.sizes)
-
-        if len(path.times):
-            first_arrivals[i] = path.times[0]
-            first_states[path.states[0], path.dimensions[0]] += 1
+    counts, hourly, first_arrivals, first_states = simulate_paths(
+        future.boundaries,
+        future.baseline,
+        future.slope,
+        future.q,
+        future.initial_cdf,
+        future.multipliers,
+        future.alpha,
+        future.beta,
+        future.terminal,
+        future.support,
+        future.batch_cdf,
+        future.boundaries[future.first],
+        rng,
+        max_arrivals,
+        future.batch_kind,
+        future.batch_parameter,
+        future.interval_slopes,
+        edges,
+        n_simulations,
+    )
 
     # Sparse observed count support avoids allocation proportional to the largest batch.
     support, frequencies = np.unique(np.r_[0, counts], return_counts=True)

@@ -53,12 +53,15 @@ def _advance(
     duration = (np.uint64(tick) - np.uint64(last[dimension])) * hours_per_tick
     value = state[dimension]
     if value != 0.0:
-        # Integral of x * exp(-beta * t) over the exposed segment.
+        x = beta * duration
+        decay = np.exp(-x)
+
+        # Avoid a second transcendental evaluation except near cancellation.
         if active[dimension]:
-            integrated[dimension] += value * (
-                -np.expm1(-beta * duration) / beta
-            )
-        state[dimension] = value * np.exp(-beta * duration)
+            mass = -np.expm1(-x) if x < .1 else 1 - decay
+            integrated[dimension] += value * (mass / beta)
+
+        state[dimension] = value * decay
     last[dimension] = tick
 
 
@@ -164,7 +167,8 @@ def _retreat(
     response[dimension] = decay * q
 
     if active[dimension]:
-        integral = -np.expm1(-x) / beta
+        mass = -np.expm1(-x) if x < .1 else 1 - decay
+        integral = mass / beta
         response[dimension] += integral
         # d integral / d log(beta); use a series near zero.
         if x < 0.01:

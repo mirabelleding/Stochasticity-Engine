@@ -8,6 +8,7 @@ import numpy as np
 from scipy.sparse import csr_matrix, hstack
 from scipy.special import exprel
 
+from stochasticity_engine.mechanisms.numerical import integrate_design
 from stochasticity_engine.mechanisms.periodicity import weekly_hour_index
 from stochasticity_engine.mechanisms.trend import (
     NonlinearTrend,
@@ -301,17 +302,21 @@ def prepare_design_integral(
     def integrate(
         params: np.ndarray, log_rates: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        change = (slopes @ params) * hours
-        log_weights = log_hours + values @ params + log_exprel(change)
-        peak = np.full(len(totals), -np.inf)
-        np.maximum.at(peak, dimensions, log_weights)
-        weights = np.exp(log_weights - peak[dimensions])
-        sums = np.bincount(dimensions, weights=weights, minlength=len(totals))
-        log_totals = peak + np.log(sums)
-        counts = totals if log_rates is None else np.exp(log_rates + log_totals)
-        expected = weights * (counts / sums)[dimensions]
-        gradient = values.T @ expected + slopes.T @ (expected * hours * mean_fraction(change))
+        log_totals, gradient, counts = integrate_design(
+            params,
+            hours,
+            log_hours,
+            dimensions,
+            totals,
+            log_rates,
+            values.data,
+            values.indices,
+            values.indptr,
+            slopes.data,
+            slopes.indices,
+            slopes.indptr,
+        )
 
-        return log_totals, gradient, counts
+        return log_totals, gradient, totals if log_rates is None else counts
 
     return integrate, design.origin, design.scale

@@ -4,10 +4,10 @@ from typing import NamedTuple
 
 import numpy as np
 from numba import njit
-from scipy.linalg import expm
 from scipy.special import exprel, hyp1f1
 
 from stochasticity_engine.mechanisms.latent_state import stationary_distribution
+from stochasticity_engine.mechanisms.small_matrices import small_expm
 
 
 class FilterGradient(NamedTuple):
@@ -52,12 +52,64 @@ def _steps(
     matrices[..., diagonal, diagonal] -= (
         weights[..., None] * relative[rows, None, :]
     )
-    transitions = expm(matrices)
+
+    if trend or len(q) == 2:
+        transitions = small_expm(matrices)
+
+    else:
+        # Identical constant-hazard steps have identical transition matrices.
+        k = len(q)
+        unique, inverse = np.unique(
+            matrices[:, 0].reshape(-1, k*k),
+            axis=0,
+            return_inverse=True,
+        )
+        transitions = small_expm(unique.reshape(-1, k, k))[inverse, None]
 
     if not np.isfinite(transitions).all():
         raise FloatingPointError("Invalid latent transition matrix.")
 
     return matrices, transitions, lengths, weights, derivative
+
+
+@njit(cache=True)
+def _step_agreement(coarse: np.ndarray, fine: np.ndarray) -> np.ndarray:
+    # Compare the coarse two-step product with the four refined steps.
+    n, _, k, _ = coarse.shape
+    good = np.empty(n, dtype=np.bool_)
+    left = np.empty((k, k))
+    right = np.empty((k, k))
+
+    for i in range(n):
+        for row in range(k):
+            for column in range(k):
+                a = b = 0.
+
+                for j in range(k):
+                    a += fine[2*i, 0, row, j] * fine[2*i, 1, j, column]
+                    b += fine[2*i + 1, 0, row, j] * fine[2*i + 1, 1, j, column]
+
+                left[row, column] = a
+                right[row, column] = b
+
+        error = scale = 0.
+        finite = True
+
+        for row in range(k):
+            for column in range(k):
+                a = b = 0.
+
+                for j in range(k):
+                    a += coarse[i, 0, row, j] * coarse[i, 1, j, column]
+                    b += left[row, j] * right[j, column]
+
+                finite = finite and np.isfinite(a) and np.isfinite(b)
+                error = max(error, abs(a - b))
+                scale = max(scale, abs(b))
+
+        good[i] = finite and error <= 1e-8 * scale
+
+    return good
 
 
 def _propagators(
@@ -93,6 +145,28 @@ def _propagators(
     accepted = []
     accepted_count = 0
     budget = max(16384, 64 * len(rows))
+    constant = slope[rows] == 0.
+
+    if np.any(constant):
+        matrices, transitions, lengths, weights, derivative = _steps(
+            q,
+            relative,
+            rows[constant],
+            offsets[constant],
+            widths[constant],
+            slope,
+            False,
+        )
+        constant_steps = (
+            rows[constant], matrices[:, 0], transitions[:, 0],
+            lengths.ravel(), weights.ravel(), derivative.ravel(),
+        )
+        rows, offsets, widths = (
+            array[~constant] for array in (rows, offsets, widths)
+        )
+
+        if not len(rows):
+            return constant_steps
 
     # Fourth-order commutator-free exponential integration, checked by step doubling.
     for _ in range(13):
@@ -108,12 +182,7 @@ def _propagators(
             raise FloatingPointError("Latent trend refinement budget exceeded.")
 
         fine = _steps(q, relative, fine_rows, fine_offsets, half, slope, True)
-        whole = coarse[1][:, 0] @ coarse[1][:, 1]
-        halves = fine[1][:, 0] @ fine[1][:, 1]
-        refined = halves[::2] @ halves[1::2]
-        error = np.max(np.abs(whole - refined), axis=(1, 2))
-        scale = np.max(np.abs(refined), axis=(1, 2))
-        good = error <= 1e-8 * scale
+        good = _step_agreement(coarse[1], fine[1])
         keep = np.repeat(good, 2)
 
         if np.any(good):
@@ -139,7 +208,7 @@ def _propagators(
     order = np.lexsort((offsets, rows))
     k = len(q)
 
-    return (
+    varying_steps = (
         np.repeat(rows[order], 2),
         matrices[order].reshape(-1, k, k),
         transitions[order].reshape(-1, k, k),
@@ -147,11 +216,24 @@ def _propagators(
         weights[order].ravel(), derivative[order].ravel(),
     )
 
+    if not np.any(constant):
+        return varying_steps
+
+    combined = tuple(
+        np.concatenate((a, b))
+        for a, b in zip(constant_steps, varying_steps)
+    )
+    order = np.argsort(combined[0], kind="stable")
+
+    return tuple(array[order] for array in combined)
+
 
 @njit(cache=True)
 def _forward_backward(
-    transitions: np.ndarray, offsets: np.ndarray,
-    weights: np.ndarray, initial: np.ndarray,
+    transitions: np.ndarray,
+    offsets: np.ndarray,
+    weights: np.ndarray,
+    initial: np.ndarray,
 ):
     n, k = weights.shape
     before = np.empty((len(transitions), k))
@@ -159,18 +241,29 @@ def _forward_backward(
     filtered = np.empty_like(weights)
     emission_scales = np.empty(n)
     p = initial.copy()
+    work = np.empty(k)
     likelihood = 0.
 
     for i in range(n):
         if i:
             for j in range(offsets[i - 1], offsets[i]):
                 before[j] = p
-                p = p @ transitions[j]
-                scales[j] = p.sum()
-                p /= scales[j]
-                likelihood += np.log(scales[j])
+                total = 0.
 
-        p = p * weights[i]
+                for column in range(k):
+                    value = 0.
+
+                    for row in range(k):
+                        value += p[row] * transitions[j, row, column]
+
+                    work[column] = value
+                    total += value
+
+                scales[j] = total
+                p[:] = work / total
+                likelihood += np.log(total)
+
+        p *= weights[i]
         emission_scales[i] = p.sum()
         p /= emission_scales[i]
         likelihood += np.log(emission_scales[i])
@@ -182,13 +275,22 @@ def _forward_backward(
 
     for i in range(n - 1, -1, -1):
         emissions[i] = filtered[i] * adjoint
-        adjoint = adjoint * weights[i] / emission_scales[i]
+        adjoint *= weights[i] / emission_scales[i]
 
         if i:
             for j in range(offsets[i] - 1, offsets[i - 1] - 1, -1):
                 adjoint /= scales[j]
-                matrices[j] = np.outer(before[j], adjoint)
-                adjoint = transitions[j] @ adjoint
+
+                for row in range(k):
+                    value = 0.
+
+                    for column in range(k):
+                        matrices[j, row, column] = before[j, row] * adjoint[column]
+                        value += transitions[j, row, column] * adjoint[column]
+
+                    work[row] = value
+
+                adjoint[:] = work
 
     return likelihood, emissions, matrices, adjoint
 
@@ -228,13 +330,18 @@ def filter_gradient(
     norms = np.maximum(1., np.abs(adjoints).max(axis=(1, 2)))
     normalized = adjoints / norms[:, None, None]
     transpose = matrices.transpose(0, 2, 1)
-    zero = (slopes[rows] == 0.) & trend
-    blocks = np.zeros((len(matrices), 2*k, 2*k))
-    blocks[:, :k, :k] = transpose
-    blocks[:, k:, k:] = transpose
-    blocks[:, :k, k:] = normalized
-    gradients = expm(blocks)[:, :k, k:]
+    # Common hazards need no relative-killing slope moment.
+    zero = (slopes[rows] == 0.) & trend & np.any(relative[rows], axis=1)
+    ordinary = ~zero
+    gradients = np.empty_like(matrices)
     ds = np.zeros_like(durations)
+
+    if np.any(ordinary):
+        blocks = np.zeros((np.count_nonzero(ordinary), 2*k, 2*k))
+        blocks[:, :k, :k] = transpose[ordinary]
+        blocks[:, k:, k:] = transpose[ordinary]
+        blocks[:, :k, k:] = normalized[ordinary]
+        gradients[ordinary] = small_expm(blocks)[:, :k, k:]
 
     if np.any(zero):
         # Exact local first time moment for constant hazards, including mixed slopes.
@@ -244,7 +351,7 @@ def filter_gradient(
         blocks[:, 2*k:, 2*k:] = transpose[zero]
         blocks[:, :k, k:2*k] = np.eye(k)
         blocks[:, k:2*k, 2*k:] = normalized[zero]
-        exponentials = expm(blocks)
+        exponentials = small_expm(blocks)
         gradients[zero] = exponentials[:, k:2*k, 2*k:]
         moment_diagonal = np.diagonal(exponentials[:, :k, 2*k:], axis1=1, axis2=2)
         moment_diagonal = moment_diagonal * norms[zero, None]

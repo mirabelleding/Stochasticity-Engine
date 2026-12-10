@@ -97,14 +97,14 @@ def simulate_arrivals(
                 continue
 
             draw -= exit_rate
-            intensity = (
-                rates * multipliers[state] * np.exp(local_slope * (time - left))
-                + excitation
-            )
+            trend_multiplier = np.exp(local_slope * (time - left))
             cumulative = 0.
 
             for d in range(len(rates)):
-                cumulative += intensity[d]
+                cumulative += (
+                    rates[d] * multipliers[state] * trend_multiplier
+                    + excitation[d]
+                )
 
                 if draw < cumulative:
                     if batch_parameter is not None and batch_kind == 1:
@@ -122,7 +122,8 @@ def simulate_arrivals(
                         excitation[d] += alpha[d] * size
 
                     else:
-                        excitation += alpha[:, d] * size
+                        for target in range(len(rates)):
+                            excitation[target] += alpha[target, d] * size
 
                     n_arrivals += 1
 
@@ -143,3 +144,70 @@ def simulate_arrivals(
         np.array(sizes, dtype=np.int64),
         np.array(states, dtype=np.int64),
     )
+
+
+@njit(cache=True)
+def simulate_paths(
+    boundaries: np.ndarray,
+    baseline: np.ndarray,
+    slope: float,
+    q: np.ndarray,
+    initial: np.ndarray,
+    multipliers: np.ndarray,
+    alpha: np.ndarray,
+    beta: float,
+    terminal: np.ndarray,
+    support: np.ndarray,
+    batch_cdf: np.ndarray,
+    start: float,
+    rng: np.random.Generator,
+    max_arrivals: int,
+    batch_kind: int,
+    batch_parameter: np.ndarray | None,
+    interval_slopes: np.ndarray | None,
+    edges: np.ndarray,
+    n_simulations: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    # Retain the sequential RNG stream while removing per-path Python dispatch.
+    counts = np.zeros(n_simulations, dtype=np.int64)
+    hourly = np.zeros((n_simulations, len(edges) - 1), dtype=np.int64)
+    first_arrivals = np.full(n_simulations, np.inf)
+    first_states = np.zeros((len(q), baseline.shape[1]))
+
+    for i in range(n_simulations):
+        path = simulate_arrivals(
+            boundaries,
+            baseline,
+            slope,
+            q,
+            initial,
+            multipliers,
+            alpha,
+            beta,
+            terminal,
+            support,
+            batch_cdf,
+            start,
+            rng,
+            max_arrivals,
+            batch_kind,
+            batch_parameter,
+            interval_slopes,
+        )
+        bin_index = 0
+
+        for j in range(len(path.times)):
+            size = path.sizes[j]
+            counts[i] += size
+
+            # Arrival times are ordered, so each hourly edge is visited at most once.
+            while path.times[j] >= edges[bin_index + 1]:
+                bin_index += 1
+
+            hourly[i, bin_index] += size
+
+        if len(path.times):
+            first_arrivals[i] = path.times[0]
+            first_states[path.states[0], path.dimensions[0]] += 1
+
+    return counts, hourly, first_arrivals, first_states

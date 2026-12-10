@@ -24,6 +24,7 @@ from stochasticity_engine.mechanisms.latent_state import (
     filter_states,
     stationary_distribution,
 )
+from stochasticity_engine.mechanisms.numerical import exposure_rates
 from stochasticity_engine.mechanisms.periodicity import weekly_hour_index
 from stochasticity_engine.mechanisms.trend import elapsed_hours
 
@@ -327,13 +328,7 @@ def prepare_latent(
                 log_multiplier += np.r_[0., params[cp]][regimes]
             slope = float(params[tr][0] / scale) if trend else 0.
 
-        active = np.zeros(n_dimensions, dtype=np.int64)
-        total_rates = np.empty(len(changes) - 1)
-
-        for i in range(len(total_rates)):
-            lo, hi = offsets[i:i + 2]
-            np.add.at(active, dims[lo:hi], updates[lo:hi])
-            total_rates[i] = rates @ active
+        total_rates = exposure_rates(rates, offsets, dims, updates)
 
         baseline = np.exp(log_multiplier)
         hazards = (
