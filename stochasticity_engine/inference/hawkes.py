@@ -18,6 +18,7 @@ from stochasticity_engine.inference.branching import (
     spectral_radius_gradient as _spectral_radius_gradient,
 )
 from stochasticity_engine.inference.deterministic import prepare_baseline_integral
+from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
 from stochasticity_engine.mechanisms.excitation import (
     excitation_gradient,
@@ -303,7 +304,7 @@ def fit_hawkes(
         else ()
     )
     method = "SLSQP" if cross_excitation else "L-BFGS-B"
-    results = []
+    results, attempts = [], []
 
     for decay in (1 / 168, 1 / 24, 1.):
         initial = np.r_[
@@ -322,6 +323,8 @@ def fit_hawkes(
             options={"maxiter": 1000},
         )
 
+        attempts.append(result)
+
         if (
             result.success
             and np.isfinite(result.fun)
@@ -331,8 +334,11 @@ def fit_hawkes(
             )
         ):
             results.append(result)
+
     if not results:
-        raise RuntimeError("Hawkes estimation failed to find a converged, feasible solution.")
+        raise ConvergenceError(
+            "Hawkes estimation failed to find a converged, feasible solution.", attempts,
+        )
 
     result = min(results, key=lambda r: r.fun)
     rates = np.exp(log_scale + result.x[:n_dimensions])

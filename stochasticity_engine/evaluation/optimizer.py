@@ -6,6 +6,7 @@ from itertools import product
 from numbers import Integral
 from time import perf_counter
 from typing import Annotated, Literal, Self, get_args, get_origin, get_type_hints
+from warnings import warn
 
 import numpy as np
 import polars as pl
@@ -15,6 +16,11 @@ from stochasticity_engine.evaluation.acquisition import next_candidate
 from stochasticity_engine.evaluation.metrics import Evaluation
 from stochasticity_engine.evaluation.validation import prepare_evaluation_data
 from stochasticity_engine.forecast.prediction import Timestamp
+from stochasticity_engine.core.errors import (
+    ConvergenceError,
+    ConvergenceWarning,
+    NoValidModelError,
+)
 from stochasticity_engine.model import TemporalPointProcess
 from stochasticity_engine.specifications import Mechanism
 
@@ -222,7 +228,7 @@ class ModelOptimizer:
     @property
     def model(self) -> TemporalPointProcess:
         if self._model is None:
-            raise RuntimeError("Call run() to obtain a fitted optimal model.")
+            raise RuntimeError("No fitted optimal model is available; run() must find a valid configuration.")
 
         return self._model
 
@@ -240,6 +246,11 @@ class ModelOptimizer:
         remaining = list(range(len(self._candidates)))
         observed, utilities, rows = [], [], []
         best_model, best_utility = None, -np.inf
+        evaluation_columns = list(_evaluation_columns().values())
+
+        if test_occurrences is not None:
+            evaluation_columns.extend(_evaluation_columns(True).values())
+
         # Reserve a guided trial when the budget permits at least two observations.
         varying = int(np.count_nonzero(np.ptp(self._encoded, axis=0)))
         initial_points = max(2, min(3 * varying, self._max_trials - 1))
@@ -263,7 +274,33 @@ class ModelOptimizer:
             model = TemporalPointProcess(occurrences, exposure, **self._options, **config)
             initialization_seconds = perf_counter() - t
             t = perf_counter()
-            model.fit()
+
+            try:
+                model.fit()
+
+            except ConvergenceError as exc:
+                warn(
+                    f"Model configuration failed to converge: {config}\n{exc}",
+                    ConvergenceWarning,
+                    stacklevel=2,
+                )
+                rows.append({
+                    **_configuration_row(config),
+                    **dict.fromkeys(column for column, _ in evaluation_columns),
+                    "initialization_seconds": initialization_seconds,
+                    "fit_seconds": perf_counter() - t,
+                    "evaluate_seconds": None,
+                    "out_of_sample_evaluate_seconds": None,
+                    "iterations": exc.total("nit"),
+                    "objective_evaluations": exc.total("nfev"),
+                    "gradient_evaluations": exc.total("njev"),
+                    "converged": False,
+                    "message": str(exc),
+                })
+                observed.append(index)
+                utilities.append(-np.inf)
+                continue
+
             fit_seconds = perf_counter() - t
             t = perf_counter()
             evaluation = model.evaluate()
@@ -302,10 +339,22 @@ class ModelOptimizer:
             range(len(rows)),
             key=lambda i: -utilities[i] if np.isfinite(utilities[i]) else np.inf,
         )
+        metric_types = {int: pl.Int64, float: pl.Float64}
+        annotations = get_type_hints(Evaluation)
+        metric_schema = {
+            column: metric_types[dtype]
+            for out_of_sample in (False, True)
+            if not out_of_sample or test_occurrences is not None
+            for name, (column, _) in _evaluation_columns(out_of_sample).items()
+            for dtype in (get_args(annotations[name]) or (annotations[name],))
+            if dtype in metric_types
+        }
         self._results = pl.DataFrame(
             [rows[i] for i in order],
             infer_schema_length=None,
             schema_overrides={
+                **metric_schema,
+                "evaluate_seconds": pl.Float64,
                 "periodicity": pl.String, "calendar_regularization": pl.Float64,
                 "trend": pl.String, "excitation": pl.String, "latent": pl.String,
                 "latent_states": pl.Int64, "latent_modulates": pl.List(pl.String),
@@ -320,6 +369,9 @@ class ModelOptimizer:
         self._model = best_model
 
         if best_model is None:
-            raise RuntimeError("No evaluated configuration has a finite objective.")
+            raise NoValidModelError(
+                f"No evaluated configuration has a finite {self._objective!r}.",
+                results=self._results,
+            )
 
         return self

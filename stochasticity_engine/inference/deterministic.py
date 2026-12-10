@@ -8,6 +8,7 @@ from scipy.optimize import OptimizeResult, minimize
 from scipy.special import exprel, xlogy
 
 from stochasticity_engine.core.parameters import parameter_slices
+from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.mechanisms.baseline import fit_baseline
 from stochasticity_engine.mechanisms.changepoints import (
     changepoint_index,
@@ -382,8 +383,8 @@ def fit_deterministic(
         method="L-BFGS-B",
     )
 
-    if not result.success:
-        raise RuntimeError(f"Deterministic estimation failed: {result.message}")
+    if not result.success or not np.isfinite(result.fun):
+        raise ConvergenceError("Deterministic estimation failed:", (result,))
 
     params = result.x
 

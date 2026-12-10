@@ -4,6 +4,7 @@ import numpy as np
 from scipy.optimize import OptimizeResult, minimize
 from scipy.special import logsumexp
 
+from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.inference.integrated_intensity import (
     calendar_weighted_exposure,
 )
@@ -61,8 +62,8 @@ def fit_calendar(
         jac=True,
     )
 
-    if not result.success:
-        raise RuntimeError(f"Calendar Poisson estimation failed: {result.message}")
+    if not result.success or not np.isfinite(result.fun):
+        raise ConvergenceError("Calendar Poisson estimation failed:", (result,))
 
     multiplier = np.exp(calendar_log_effects(result.x))
     rates = fit_baseline(

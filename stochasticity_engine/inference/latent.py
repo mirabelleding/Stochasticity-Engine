@@ -7,6 +7,7 @@ import numpy as np
 from scipy.optimize import OptimizeResult, minimize
 
 from stochasticity_engine.core.parameters import parameter_slices
+from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.inference.latent_parameters import prepare_latent_parameters
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
 from stochasticity_engine.mechanisms.excitation import (
@@ -475,7 +476,7 @@ def fit_latent(
 
         return float(loss), gradient
 
-    results = []
+    results, attempts = [], []
 
     for contrast, dwell, decay in (
         (2., 24., 1 / 24),
@@ -491,6 +492,8 @@ def fit_latent(
             options={"maxiter": maxiter},
         )
 
+        attempts.append(result)
+
         if (
             result.success
             and np.isfinite(result.fun)
@@ -499,7 +502,9 @@ def fit_latent(
             results.append(result)
 
     if not results:
-        raise RuntimeError("Latent-state estimation failed to converge.")
+        raise ConvergenceError(
+            "Latent-state estimation failed to converge.", attempts,
+        )
 
     result = min(results, key=lambda r: r.fun)
 
