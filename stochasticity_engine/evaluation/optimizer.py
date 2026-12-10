@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import fields
 from itertools import product
-from numbers import Integral
+from math import isfinite
+from numbers import Integral, Real
 from time import perf_counter
 from typing import Annotated, Literal, Self, get_args, get_origin, get_type_hints
 from warnings import warn
@@ -19,10 +20,15 @@ from stochasticity_engine.core.errors import (
 )
 from stochasticity_engine.evaluation.acquisition import next_candidate
 from stochasticity_engine.evaluation.metrics import Evaluation
+from stochasticity_engine.evaluation._trial import TrialTimeout, execute_trial
+from stochasticity_engine.evaluation.progress import OptimizationProgress, render_dashboard
 from stochasticity_engine.evaluation.validation import prepare_evaluation_data
 from stochasticity_engine.forecast.prediction import Timestamp
 from stochasticity_engine.model import TemporalPointProcess
 from stochasticity_engine.specifications import Mechanism
+
+
+SearchMethod = Literal["grid", "random", "bayesian"]
 
 
 def _mechanism_types() -> dict[str, type[Mechanism]]:
@@ -80,8 +86,11 @@ def _candidates(
         raise ValueError("Supply exactly one of configurations or search_space.")
 
     if search_space is not None:
-        if set(search_space) - mechanisms.keys():
-            raise ValueError("Unknown search-space mechanism.")
+        if unknown := set(search_space) - mechanisms.keys():
+            raise ValueError(
+                f"Unknown search-space mechanism: {sorted(unknown)}.\n"
+                f"Available mechanisms: {', '.join(map(repr, mechanisms))}."
+            )
 
         options = [tuple(search_space.get(name, (None,))) for name in mechanisms]
         raw = (dict(zip(mechanisms, values)) for values in product(*options))
@@ -94,8 +103,11 @@ def _candidates(
     seen = set()
 
     for config in raw:
-        if set(config) - mechanisms.keys():
-            raise ValueError("Unknown configuration mechanism.")
+        if unknown := set(config) - mechanisms.keys():
+            raise ValueError(
+                f"Unknown configuration mechanism: {sorted(unknown)}.\n"
+                f"Available mechanisms: {', '.join(map(repr, mechanisms))}."
+            )
 
         normalized = {name: config.get(name) for name in mechanisms}
         codes = []
@@ -184,22 +196,29 @@ class ModelOptimizer:
         mark_smoothing: float = 0.,
         configurations: Mapping[str, Mapping[str, Mechanism | None]] | Sequence[Mapping[str, Mechanism | None]] | None = None,
         search_space: Mapping[str, Sequence[Mechanism | None]] | None = None,
-        method: Literal["grid", "random", "bayesian"] = "grid",
+        method: SearchMethod = "grid",
         objective: str = "bic",
         cutoff: Timestamp | None = None,
         test_size: float | None = None,
         max_trials: int | None = None,
         seed: int | None = None,
+        trial_timeout: float | None = 120.,
+        verbose: bool = False,
     ) -> None:
-        if method not in ("grid", "random", "bayesian"):
-            raise ValueError(f"Unknown search method: {method!r}.")
+        methods = get_args(SearchMethod)
+
+        if method not in methods:
+            raise ValueError(
+                f"Unknown search method: {method!r}.\n"
+                f"Available methods: {', '.join(map(repr, methods))}."
+            )
 
         directions = _objective_directions()
 
         if objective not in directions:
             raise ValueError(
-                f"Unknown optimization objective: {objective!r}. "
-                f"Available objectives: {', '.join(directions)}."
+                f"Unknown optimization objective: {objective!r}.\n"
+                f"Available objectives: {', '.join(map(repr, directions))}."
             )
 
         if objective.startswith("out_of_sample_") and cutoff is None and test_size is None:
@@ -212,6 +231,19 @@ class ModelOptimizer:
         ):
             raise ValueError("max_trials must be a positive integer or None.")
 
+        if trial_timeout is not None and (
+            isinstance(trial_timeout, bool)
+            or not isinstance(trial_timeout, Real)
+            or not isfinite(trial_timeout)
+            or trial_timeout <= 0
+        ):
+            raise ValueError("trial_timeout must be positive and finite or None.")
+
+        if not isinstance(verbose, bool):
+            raise TypeError("verbose must be a boolean.")
+
+        self._trial_timeout = trial_timeout
+        self._verbose = verbose
         self._candidates, self._encoded = _candidates(configurations, search_space)
         self._data = prepare_evaluation_data(
             occurrences, exposure,
@@ -247,23 +279,102 @@ class ModelOptimizer:
 
         return self._results
 
+    def _record(self, row: dict) -> None:
+        metric_types = {int: pl.Int64, float: pl.Float64}
+        annotations = get_type_hints(Evaluation)
+        schema = {
+            column: metric_types[dtype]
+            for out_of_sample in (False, True)
+            for name, (column, _) in _evaluation_columns(out_of_sample).items()
+            for dtype in (get_args(annotations[name]) or (annotations[name],))
+            if dtype in metric_types
+        }
+        schema.update({
+            "trial": pl.Int64, "candidate_index": pl.Int64,
+            "status": pl.String, "trial_seconds": pl.Float64,
+            "initialization_seconds": pl.Float64, "fit_seconds": pl.Float64,
+            "evaluate_seconds": pl.Float64,
+            "periodicity": pl.String, "calendar_regularization": pl.Float64,
+            "calendar_components": pl.List(pl.String), "calendar_smoothing": pl.Float64,
+            "trend_regularization": pl.Float64, "trend_degree": pl.Int64,
+            "trend_rate": pl.Float64, "trend_tolerance": pl.Float64,
+            "changepoints_effect": pl.String, "changepoints_regularization": pl.Float64,
+            "trend": pl.String, "excitation": pl.String, "latent": pl.String,
+            "latent_states": pl.Int64, "latent_modulates": pl.List(pl.String),
+            "mark_regularization": pl.Float64, "latent_maxiter": pl.Int64,
+            "batch": pl.String, "batch_support": pl.List(pl.Int64),
+            "batch_smoothing": pl.Float64, "changepoints": pl.List(pl.String),
+            "out_of_sample_evaluate_seconds": pl.Float64,
+            "iterations": pl.Int64, "objective_evaluations": pl.Int64,
+            "gradient_evaluations": pl.Int64, "converged": pl.Boolean,
+            "message": pl.String,
+        })
+        frame = pl.DataFrame([row], schema_overrides={
+            name: dtype for name, dtype in schema.items() if name in row
+        })
+
+        if self._results is not None:
+            frame = pl.concat((self._results, frame), how="diagonal_relaxed")
+
+        objective = pl.col(self._objective)
+        self._results = frame.sort(
+            pl.when(objective.is_finite()).then(objective).otherwise(None),
+            descending=self._direction > 0,
+            nulls_last=True, maintain_order=True,
+        )
+
+    def _repr_html_(self) -> str:
+        count = 0 if self._results is None else self._results.height
+        status = (
+            "Ready" if self._results is None
+            else "No valid model" if count == self._max_trials and self._model is None
+            else "Finished" if count == self._max_trials
+            else "Incomplete"
+        )
+
+        return render_dashboard(
+            self._results, method=self._method, objective=self._objective,
+            direction=self._direction, total=self._max_trials, status=status,
+        )
+
     def run(self) -> Self:
         self._model = self._results = None
-        occurrences, exposure, test_occurrences, test_exposure = self._data
+        progress = OptimizationProgress(
+            enabled=self._verbose, method=self._method, objective=self._objective,
+            direction=self._direction, total=self._max_trials, timeout=self._trial_timeout,
+        )
+        status = "Finished"
+
+        try:
+            return self._run(progress)
+
+        except KeyboardInterrupt:
+            status = "Interrupted"
+            raise
+
+        except BaseException:
+            status = "Failed"
+            raise
+
+        finally:
+            progress.finish(self._results, status)
+
+    def _run(self, progress: OptimizationProgress) -> Self:
         rng = np.random.default_rng(self._seed)
         remaining = list(range(len(self._candidates)))
-        observed, utilities, rows = [], [], []
-        best_model, best_utility = None, -np.inf
+        observed, utilities = [], []
+        best_utility = -np.inf
+        out_of_sample = self._objective.startswith("out_of_sample_")
         evaluation_columns = list(_evaluation_columns().values())
 
-        if test_occurrences is not None:
+        if out_of_sample:
             evaluation_columns.extend(_evaluation_columns(True).values())
 
         # Reserve a guided trial when the budget permits at least two observations.
         varying = int(np.count_nonzero(np.ptp(self._encoded, axis=0)))
         initial_points = max(2, min(3 * varying, self._max_trials - 1))
 
-        for _ in range(self._max_trials):
+        for trial in range(1, self._max_trials + 1):
             if self._method == "grid":
                 index = remaining[0]
 
@@ -279,117 +390,54 @@ class ModelOptimizer:
             remaining.remove(index)
             config = self._candidates[index]
             t = perf_counter()
-            model = TemporalPointProcess(occurrences, exposure, **self._options, **config)
-            initialization_seconds = perf_counter() - t
-            t = perf_counter()
+            row = {
+                **_configuration_row(config),
+                **dict.fromkeys(column for column, _ in evaluation_columns),
+                "trial": trial, "candidate_index": index,
+                "initialization_seconds": None, "fit_seconds": None,
+                "evaluate_seconds": None, "out_of_sample_evaluate_seconds": None,
+                "iterations": None, "objective_evaluations": None,
+                "gradient_evaluations": None, "converged": None, "message": None,
+            }
+            model = None
 
             try:
-                model.fit()
+                with progress.trial(trial, config, self._results, t):
+                    model, diagnostics, training, testing = execute_trial(
+                        TemporalPointProcess, self._data, self._options, config,
+                        out_of_sample, timeout=self._trial_timeout,
+                    )
+                row.update(diagnostics)
 
-            except ConvergenceError as exc:
-                warn(
-                    f"Model configuration failed to converge: {config}\n{exc}",
-                    ConvergenceWarning,
-                    stacklevel=2,
-                )
-                rows.append({
-                    **_configuration_row(config),
-                    **dict.fromkeys(column for column, _ in evaluation_columns),
-                    "initialization_seconds": initialization_seconds,
-                    "fit_seconds": perf_counter() - t,
-                    "evaluate_seconds": None,
-                    "out_of_sample_evaluate_seconds": None,
-                    "iterations": exc.total("nit"),
-                    "objective_evaluations": exc.total("nfev"),
-                    "gradient_evaluations": exc.total("njev"),
-                    "converged": False,
-                    "message": str(exc),
-                })
-                observed.append(index)
-                utilities.append(-np.inf)
-                continue
+                if training is not None:
+                    row.update(_evaluation_row(training))
 
-            fit_seconds = perf_counter() - t
-            t = perf_counter()
-            evaluation = model.evaluate()
-            evaluate_seconds = perf_counter() - t
-            row = {**_configuration_row(config), **_evaluation_row(evaluation)}
-            out_of_sample_seconds = None
+                if testing is not None:
+                    row.update(_evaluation_row(testing, out_of_sample=True))
 
-            if test_occurrences is not None:
-                t = perf_counter()
-                evaluation = model.evaluate(test_occurrences, test_exposure)
-                out_of_sample_seconds = perf_counter() - t
-                row.update(_evaluation_row(evaluation, out_of_sample=True))
+            except TrialTimeout as exc:
+                row.update(status="timeout", converged=False, message=str(exc))
 
-            result = model.result.temporal.optimization
-            row.update({
-                "initialization_seconds": initialization_seconds,
-                "fit_seconds": fit_seconds,
-                "evaluate_seconds": evaluate_seconds,
-                "out_of_sample_evaluate_seconds": out_of_sample_seconds,
-                "iterations": None if result is None else result.get("nit"),
-                "objective_evaluations": None if result is None else result.get("nfev"),
-                "gradient_evaluations": None if result is None else result.get("njev"),
-                "converged": None if result is None else bool(result.success),
-                "message": None if result is None else str(result.message),
-            })
-            utility = self._direction * row[self._objective]
-            rows.append(row)
+            row["trial_seconds"] = perf_counter() - t
+            score = row[self._objective]
+            utility = -np.inf if score is None else self._direction * score
+
+            if model is not None and np.isfinite(utility) and utility > best_utility:
+                self._model, best_utility = model, utility
+
+            self._record(row)
             observed.append(index)
             utilities.append(utility)
 
-            if np.isfinite(utility) and utility > best_utility:
-                best_model, best_utility = model, utility
+            progress.completed(self._results, row)
 
-        # Keep invalid objectives visible but never select them as winners.
-        order = sorted(
-            range(len(rows)),
-            key=lambda i: -utilities[i] if np.isfinite(utilities[i]) else np.inf,
-        )
-        metric_types = {int: pl.Int64, float: pl.Float64}
-        annotations = get_type_hints(Evaluation)
-        metric_schema = {
-            column: metric_types[dtype]
-            for out_of_sample in (False, True)
-            if not out_of_sample or test_occurrences is not None
-            for name, (column, _) in _evaluation_columns(out_of_sample).items()
-            for dtype in (get_args(annotations[name]) or (annotations[name],))
-            if dtype in metric_types
-        }
-        self._results = pl.DataFrame(
-            [rows[i] for i in order],
-            infer_schema_length=None,
-            schema_overrides={
-                **metric_schema,
-                "evaluate_seconds": pl.Float64,
-                "periodicity": pl.String, "calendar_regularization": pl.Float64,
-                "calendar_components": pl.List(pl.String), "calendar_smoothing": pl.Float64,
-                "trend_regularization": pl.Float64,
-                **{
-                    name: dtype
-                    for name, dtype in (
-                        ("trend_degree", pl.Int64),
-                        ("trend_rate", pl.Float64),
-                        ("trend_tolerance", pl.Float64),
-                    )
-                    if any(name in row for row in rows)
-                },
-                "changepoints_effect": pl.String, "changepoints_regularization": pl.Float64,
-                "trend": pl.String, "excitation": pl.String, "latent": pl.String,
-                "latent_states": pl.Int64, "latent_modulates": pl.List(pl.String),
-                "mark_regularization": pl.Float64, "latent_maxiter": pl.Int64,
-                "batch": pl.String, "batch_support": pl.List(pl.Int64),
-                "batch_smoothing": pl.Float64, "changepoints": pl.List(pl.String),
-                "out_of_sample_evaluate_seconds": pl.Float64,
-                "iterations": pl.Int64, "objective_evaluations": pl.Int64,
-                "gradient_evaluations": pl.Int64, "converged": pl.Boolean,
-                "message": pl.String,
-            },
-        )
-        self._model = best_model
+            if row["status"] == "failed":
+                warn(
+                    f"Model configuration failed to converge: {config}\n{row['message']}",
+                    ConvergenceWarning, stacklevel=2,
+                )
 
-        if best_model is None:
+        if self._model is None:
             raise NoValidModelError(
                 f"No evaluated configuration has a finite {self._objective!r}.",
                 results=self._results,

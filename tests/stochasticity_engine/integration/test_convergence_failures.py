@@ -52,6 +52,7 @@ def test_failed_candidate_is_recorded(records, monkeypatch, method):
     with pytest.warns(ConvergenceWarning) as warnings:
         optimizer = ModelOptimizer(
             *records, timestamp="time", method=method, seed=7,
+            trial_timeout=None,
             search_space={
                 "periodicity": [Calendar(), None],
                 "trend": [None, LinearTrend()],
@@ -65,7 +66,8 @@ def test_failed_candidate_is_recorded(records, monkeypatch, method):
     assert table.height == 4
     assert failed.height == 2
     assert failed["bic"].null_count() == 2
-    assert failed["out_of_sample_log_likelihood"].null_count() == 2
+    assert "out_of_sample_log_likelihood" not in failed.columns
+    assert failed["out_of_sample_evaluate_seconds"].null_count() == 2
     assert failed["evaluate_seconds"].null_count() == 2
     assert failed["iterations"].to_list() == [136, 136]
     assert failed["message"].str.contains("status=8").all()
@@ -80,6 +82,7 @@ def test_all_candidates_fail(records, monkeypatch):
     monkeypatch.setattr(TemporalPointProcess, "fit", fail)
     optimizer = ModelOptimizer(
         *records, timestamp="time", configurations=[{}, {"periodicity": Calendar()}],
+        trial_timeout=None,
     )
 
     with (
@@ -106,7 +109,7 @@ def test_unexpected_errors_propagate(records, monkeypatch):
     monkeypatch.setattr(TemporalPointProcess, "fit", fail)
 
     with pytest.raises(RuntimeError, match="Unexpected failure"):
-        ModelOptimizer(*records, timestamp="time", configurations=[{}]).run()
+        ModelOptimizer(*records, timestamp="time", configurations=[{}], trial_timeout=None).run()
 
 
 def test_deterministic_fit_remains_strict(records, monkeypatch):

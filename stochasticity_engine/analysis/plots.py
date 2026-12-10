@@ -27,7 +27,7 @@ def _selected(names, selection: str | Sequence[str] | None) -> tuple[str, ...]:
 
     if unknown := set(selected) - set(names):
         raise ValueError(
-            f"Unknown plots: {sorted(unknown)}. Available plots: {', '.join(names)}."
+            f"Unknown plots: {sorted(unknown)}.\nAvailable plots: {', '.join(map(repr, names))}."
         )
 
     return selected

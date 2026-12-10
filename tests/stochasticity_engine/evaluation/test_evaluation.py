@@ -248,8 +248,9 @@ def test_public_evaluation_and_split():
         configurations=[{}], cutoff=times(4),
     ).run()
     scored = optimizer.results
-    assert scored["out_of_sample_log_likelihood"][0] == -np.inf
-    assert scored["exposure_hours"][0] == scored["out_of_sample_exposure_hours"][0] == 4.
+    assert "out_of_sample_log_likelihood" not in scored.columns
+    assert scored["exposure_hours"][0] == 4.
+    assert scored["out_of_sample_evaluate_seconds"][0] is None
     assert not {"out_of_sample_n_parameters", "out_of_sample_aic", "out_of_sample_bic"} & set(scored.columns)
 
 
@@ -283,6 +284,8 @@ def test_optimize_configurations_with_open_exposure(monkeypatch, cutoff):
             "Calendar Poisson": {"periodicity": Calendar()},
         },
         cutoff=None if cutoff is None else times(cutoff),
+        objective="bic" if cutoff is None else "out_of_sample_log_likelihood",
+        trial_timeout=None,
     ).run().results
     assert table.height == 2
     poisson = table.filter(pl.col("periodicity").is_null()).row(0, named=True)

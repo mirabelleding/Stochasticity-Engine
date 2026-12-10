@@ -5,12 +5,19 @@ from dataclasses import dataclass
 from datetime import date
 from math import isfinite
 from numbers import Integral
-from typing import Literal
+from typing import Literal, get_args
 from warnings import catch_warnings, simplefilter
 
 import numpy as np
 
 from stochasticity_engine.utilities.timestamps import to_datetime64
+
+
+CalendarComponent = Literal["weekday", "hour", "weekhour", "month"]
+MarkovKind = Literal["ctmc"]
+MarkovModulation = Literal["baseline", "marks"]
+BatchDistribution = Literal["empirical", "geometric", "shifted_poisson"]
+ChangePointEffect = Literal["level", "slope", "both"]
 
 
 class Mechanism:
@@ -20,7 +27,7 @@ class Mechanism:
 @dataclass(frozen=True)
 class Calendar(Mechanism):
     regularization: float = 1.
-    components: Sequence[Literal["weekday", "hour", "weekhour", "month"]] = ("weekday", "hour")
+    components: Sequence[CalendarComponent] = ("weekday", "hour")
     smoothing: float = 0.
 
     def __post_init__(self) -> None:
@@ -32,7 +39,7 @@ class Calendar(Mechanism):
             if isinstance(self.components, str)
             else tuple(self.components)
         )
-        order = ("weekday", "hour", "weekhour", "month")
+        order = get_args(CalendarComponent)
         unique = set(components)
 
         if (
@@ -41,7 +48,8 @@ class Calendar(Mechanism):
             or len(unique) != len(components)
         ):
             raise ValueError(
-                "Calendar components must be distinct weekday, hour, weekhour or month entries."
+                f"Calendar components must be nonempty and distinct: {components!r}.\n"
+                f"Available components: {', '.join(map(repr, order))}."
             )
 
         if "weekhour" in components and set(components) & {"weekday", "hour"}:
@@ -154,28 +162,35 @@ class ExponentialKernel(Mechanism):
 
 @dataclass(frozen=True)
 class MarkovChain(Mechanism):
-    kind: Literal["ctmc"] = "ctmc"
+    kind: MarkovKind = "ctmc"
     states: int = 2
-    modulates: Sequence[Literal["baseline", "marks"]] = ("baseline",)
+    modulates: Sequence[MarkovModulation] = ("baseline",)
     mark_regularization: float = 1.
     maxiter: int = 1000
 
     def __post_init__(self) -> None:
-        if self.kind != "ctmc":
-            raise ValueError("Only continuous-time Markov chains are supported.")
+        kinds = get_args(MarkovKind)
+
+        if self.kind not in kinds:
+            raise ValueError(
+                f"Unknown Markov chain kind: {self.kind!r}.\n"
+                f"Available kinds: {', '.join(map(repr, kinds))}."
+            )
 
         if not isinstance(self.states, Integral) or self.states < 2:
             raise ValueError("A Markov chain requires at least two states.")
 
         modulates = tuple(self.modulates)
+        options = get_args(MarkovModulation)
 
         if (
             not modulates
-            or set(modulates) - {"baseline", "marks"}
+            or set(modulates) - set(options)
             or len(set(modulates)) != len(modulates)
         ):
             raise ValueError(
-                "modulates must contain distinct baseline or marks entries."
+                f"modulates must contain nonempty, distinct entries: {modulates!r}.\n"
+                f"Available modulations: {', '.join(map(repr, options))}."
             )
 
         if (
@@ -194,14 +209,17 @@ class MarkovChain(Mechanism):
 
 @dataclass(frozen=True)
 class BatchArrival(Mechanism):
-    distribution: Literal["empirical", "geometric", "shifted_poisson"] = "empirical"
+    distribution: BatchDistribution = "empirical"
     support: Sequence[int] | None = None
     smoothing: float | None = None
 
     def __post_init__(self) -> None:
-        if self.distribution not in ("empirical", "geometric", "shifted_poisson"):
+        distributions = get_args(BatchDistribution)
+
+        if self.distribution not in distributions:
             raise ValueError(
-                f"Unknown batch-size distribution: {self.distribution!r}."
+                f"Unknown batch-size distribution: {self.distribution!r}.\n"
+                f"Available distributions: {', '.join(map(repr, distributions))}."
             )
 
         smoothing = self.smoothing
@@ -240,12 +258,17 @@ class BatchArrival(Mechanism):
 @dataclass(frozen=True)
 class ChangePoint(Mechanism):
     dates: Sequence[str | date | np.datetime64]
-    effect: Literal["level", "slope", "both"] = "level"
+    effect: ChangePointEffect = "level"
     regularization: float = 0.
 
     def __post_init__(self) -> None:
-        if self.effect not in ("level", "slope", "both"):
-            raise ValueError("Changepoint effect must be level, slope or both.")
+        effects = get_args(ChangePointEffect)
+
+        if self.effect not in effects:
+            raise ValueError(
+                f"Unknown changepoint effect: {self.effect!r}.\n"
+                f"Available effects: {', '.join(map(repr, effects))}."
+            )
 
         _validate_regularization(self.regularization, "Changepoint regularization")
         object.__setattr__(

@@ -204,7 +204,9 @@ def _replay(
         fitted, scale,
         calendar=calendar, trend=trend,
     )
-    _, _, integral = integrate(params, _log_probabilities(temporal.rates))
+    _, _, integral = integrate(
+        params, _log_probabilities(temporal.rates), gradient=False,
+    )
     log_rates = _log_rates(
         fitted, history, calendar=calendar, trend=trend, changepoints=changepoints,
     )
@@ -231,6 +233,7 @@ def evaluate_history(
     trend: bool = False,
     changepoints: np.ndarray | None = None,
     modulate_baseline: bool = False,
+    reuse_training: bool = False,
 ) -> Evaluation:
     if (
         not len(out_of_sample.starts)
@@ -244,8 +247,18 @@ def evaluate_history(
     options = dict(calendar=calendar, trend=trend, changepoints=changepoints)
     # The conditional likelihood is the difference of fixed-parameter prefix likelihoods.
     history = _combine(training, out_of_sample)
-    old_joint = _replay(fitted, training, **options)
     modulated = any(m.probabilities.ndim == 3 for m in fitted.marks.values())
+
+    if reuse_training:
+        # Only the model that owns the original training history may opt in.
+        old_joint = (
+            fitted.temporal.log_likelihood if modulated
+            else fitted.temporal_log_likelihood
+        )
+
+    else:
+        old_joint = _replay(fitted, training, **options)
+
     temporal_joint = _replay(
         fitted, history,
         mark_prefix=len(training.timestamps) if modulated else None,

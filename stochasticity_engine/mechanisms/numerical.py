@@ -56,6 +56,7 @@ def integrate_design(
     slope_data: np.ndarray,
     slope_indices: np.ndarray,
     slope_indptr: np.ndarray,
+    gradient: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     # Fused sparse integration and pullback; normalize within each dimension.
     n = len(hours)
@@ -85,6 +86,10 @@ def integrate_design(
         if log_rates is None
         else np.exp(log_rates + log_totals)
     )
+
+    if not gradient:
+        return log_totals, np.empty(0), counts
+
     gradient = np.zeros(len(params))
 
     for i in range(n):

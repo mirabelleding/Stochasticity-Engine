@@ -236,6 +236,7 @@ class TemporalPointProcess:
             fitted, training, out_of_sample,
             calendar=calendar, trend=self.trend is not None,
             changepoints=cuts, modulate_baseline=modulate_baseline,
+            reuse_training=True,
         )
 
     def summary(self) -> ModelSummary:

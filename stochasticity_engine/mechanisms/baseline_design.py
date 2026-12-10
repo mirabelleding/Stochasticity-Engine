@@ -301,8 +301,9 @@ def prepare_design_integral(
 
     def integrate(
         params: np.ndarray, log_rates: np.ndarray | None = None,
+        *, gradient: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        log_totals, gradient, counts = integrate_design(
+        log_totals, derivatives, counts = integrate_design(
             params,
             hours,
             log_hours,
@@ -315,8 +316,9 @@ def prepare_design_integral(
             slopes.data,
             slopes.indices,
             slopes.indptr,
+            gradient,
         )
 
-        return log_totals, gradient, totals if log_rates is None else counts
+        return log_totals, derivatives, totals if log_rates is None else counts
 
     return integrate, design.origin, design.scale

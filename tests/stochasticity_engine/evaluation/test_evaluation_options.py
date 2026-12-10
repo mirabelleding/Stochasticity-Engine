@@ -82,6 +82,9 @@ def test_process_smoothing(latent, smoothing):
     np.testing.assert_allclose(fitted.marks["mark"].probabilities[0], expected)
     score = evaluate_history(fitted, train, test)
 
+    reused = evaluate_history(fitted, train, test, reuse_training=True)
+    np.testing.assert_allclose(reused[:8], score[:8], rtol=1e-8, atol=1e-8)
+
     if smoothing:
         assert score.mark_log_likelihood == pytest.approx(np.log(expected[2]))
         assert np.isfinite(score.log_likelihood)
@@ -153,6 +156,13 @@ def test_optimizer_sorting(metric):
         configurations={"Poisson": {}, "Calendar": {"periodicity": Calendar()}},
         test_size=.3, objective=metric,
     ).run().results
-    assert np.isfinite(table["out_of_sample_log_likelihood"].to_numpy()).all()
     assert table[metric].is_sorted(descending=metric.endswith("log_likelihood"))
-    assert table["out_of_sample_n_occurrences"].to_list() == [2, 2]
+
+    if metric.startswith("out_of_sample_"):
+        assert np.isfinite(table["out_of_sample_log_likelihood"].to_numpy()).all()
+        assert table["out_of_sample_n_occurrences"].to_list() == [2, 2]
+
+    else:
+        assert "out_of_sample_log_likelihood" not in table.columns
+        assert table["out_of_sample_evaluate_seconds"].null_count() == table.height
+        assert table["n_occurrences"].to_list() == [4, 4]

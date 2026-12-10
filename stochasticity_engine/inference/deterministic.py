@@ -101,10 +101,11 @@ def _trend_weights(
     log_repeats: np.ndarray,
     period: float,
     log_hours: np.ndarray,
+    *, gradient: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
     change = slope * durations
     log_weights = log_hours + slope * starts + _log_exprel(change)
-    mean = starts + durations * _mean_fraction(change)
+    mean = starts + durations * _mean_fraction(change) if gradient else np.empty(0)
 
     if repeat_rows.size:
         z = np.array(slope * period)
@@ -113,9 +114,10 @@ def _trend_weights(
         log_weights[repeat_rows] += (
             log_repeats + _log_exprel(nz) - _log_exprel(z)
         )
-        mean[repeat_rows] += period * (
-            repeats * _mean_fraction(nz) - _mean_fraction(z)
-        )
+        if gradient:
+            mean[repeat_rows] += period * (
+                repeats * _mean_fraction(nz) - _mean_fraction(z)
+            )
     return log_weights, mean
 
 
@@ -164,6 +166,7 @@ def prepare_baseline_integral(
 
         def integrate(
             params: np.ndarray, log_rates: np.ndarray | None = None,
+            *, gradient: bool = True,
         ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             counts = (
                 totals
@@ -228,11 +231,12 @@ def prepare_baseline_integral(
 
     def integrate(
         params: np.ndarray, log_rates: np.ndarray | None = None,
+        *, gradient: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         if trend:
             log_weights, mean_time = _trend_weights(
                 params[tr][0], times, durations, repeat_rows, repeats,
-                log_repeats, period, log_hours
+                log_repeats, period, log_hours, gradient=gradient,
             )
 
         else:
@@ -263,6 +267,10 @@ def prepare_baseline_integral(
             if log_rates is None
             else np.exp(log_rates + log_totals)
         )
+
+        if not gradient:
+            return log_totals, np.empty(0), counts
+
         expected = weights * (counts / sums)[interval_dimensions]
 
         gradient = np.zeros_like(params)
