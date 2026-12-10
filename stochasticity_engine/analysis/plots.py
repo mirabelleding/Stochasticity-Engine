@@ -309,6 +309,9 @@ def plot_summary(
     for name, column in (
         ("Weekday Effects", "weekday"),
         ("Hourly Effects", "hour"),
+        ("Weekly Hour Effects", "weekhour"),
+        ("Monthly Effects", "month"),
+        ("Changepoint Level Effects", "changepoint"),
         ("Changepoint Effects", "regime_start"),
     ):
         if name in sections:

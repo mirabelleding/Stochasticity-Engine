@@ -20,15 +20,72 @@ class Mechanism:
 @dataclass(frozen=True)
 class Calendar(Mechanism):
     regularization: float = 1.
+    components: Sequence[Literal["weekday", "hour", "weekhour", "month"]] = ("weekday", "hour")
+    smoothing: float = 0.
 
     def __post_init__(self) -> None:
-        if not isfinite(self.regularization) or self.regularization < 0:
-            raise ValueError("Calendar regularization must be finite and nonnegative.")
+        _validate_regularization(self.regularization, "Calendar regularization")
+        _validate_regularization(self.smoothing, "Calendar smoothing")
+
+        components = (
+            (self.components,)
+            if isinstance(self.components, str)
+            else tuple(self.components)
+        )
+        order = ("weekday", "hour", "weekhour", "month")
+        unique = set(components)
+
+        if (
+            not components
+            or not unique.issubset(order)
+            or len(unique) != len(components)
+        ):
+            raise ValueError(
+                "Calendar components must be distinct weekday, hour, weekhour or month entries."
+            )
+
+        if "weekhour" in components and set(components) & {"weekday", "hour"}:
+            raise ValueError("weekhour already includes weekday and hour effects.")
+
+        object.__setattr__(
+            self,
+            "components",
+            tuple(c for c in order if c in components),
+        )
 
 
 @dataclass(frozen=True)
 class LinearTrend(Mechanism):
-    pass
+    regularization: float = 0.
+
+    def __post_init__(self) -> None:
+        _validate_regularization(self.regularization, "Trend regularization")
+
+
+@dataclass(frozen=True, kw_only=True)
+class PiecewiseLinearTrend(LinearTrend):
+    knots: Sequence[str | date | np.datetime64]
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object.__setattr__(
+            self,
+            "knots",
+            _ordered_dates(self.knots, "Trend knots")
+        )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CappedLinearTrend(LinearTrend):
+    cap: str | date | np.datetime64
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        object.__setattr__(
+            self,
+            "cap",
+            _ordered_dates((self.cap,), "Trend cap")[0]
+        )
 
 
 @dataclass(frozen=True)
@@ -62,13 +119,17 @@ class MarkovChain(Mechanism):
             or set(modulates) - {"baseline", "marks"}
             or len(set(modulates)) != len(modulates)
         ):
-            raise ValueError("modulates must contain distinct baseline or marks entries.")
+            raise ValueError(
+                "modulates must contain distinct baseline or marks entries."
+            )
 
         if (
             not isfinite(self.mark_regularization)
             or self.mark_regularization < 0
         ):
-            raise ValueError("Mark regularization must be finite and nonnegative.")
+            raise ValueError(
+                "Mark regularization must be finite and nonnegative."
+            )
 
         if not isinstance(self.maxiter, Integral) or self.maxiter < 1:
             raise ValueError("maxiter must be a positive integer.")
@@ -78,33 +139,90 @@ class MarkovChain(Mechanism):
 
 @dataclass(frozen=True)
 class BatchArrival(Mechanism):
-    distribution: Literal["empirical"] = "empirical"
+    distribution: Literal["empirical", "geometric", "shifted_poisson"] = "empirical"
+    support: Sequence[int] | None = None
+    smoothing: float | None = None
 
     def __post_init__(self) -> None:
-        if self.distribution != "empirical":
-            raise ValueError("Only empirical batch-size distributions are supported.")
+        if self.distribution not in ("empirical", "geometric", "shifted_poisson"):
+            raise ValueError(
+                f"Unknown batch-size distribution: {self.distribution!r}."
+            )
+
+        smoothing = self.smoothing
+
+        if smoothing is None:
+            smoothing = 0. if self.distribution == "empirical" else .5
+
+        if not isfinite(smoothing) or smoothing < 0:
+            raise ValueError("Batch smoothing must be finite and nonnegative.")
+
+        object.__setattr__(self, "smoothing", float(smoothing))
+
+        if self.support is not None:
+            if self.distribution != "empirical":
+                raise ValueError(
+                    "Explicit batch support is only available for empirical distributions."
+                )
+
+            support = tuple(self.support)
+
+            if (
+                not support
+                or any(
+                    isinstance(b, bool)
+                    or not isinstance(b, Integral)
+                    or b < 1
+                    for b in support
+                )
+                or len(set(support)) != len(support)
+            ):
+                raise ValueError("Batch support must contain distinct positive integers.")
+
+            object.__setattr__(self, "support", tuple(sorted(map(int, support))))
 
 
 @dataclass(frozen=True)
 class ChangePoint(Mechanism):
     dates: Sequence[str | date | np.datetime64]
+    effect: Literal["level", "slope", "both"] = "level"
+    regularization: float = 0.
 
     def __post_init__(self) -> None:
-        if isinstance(self.dates, str) or not len(self.dates):
-            raise ValueError("Provide a nonempty sequence of changepoint timestamps.")
+        if self.effect not in ("level", "slope", "both"):
+            raise ValueError("Changepoint effect must be level, slope or both.")
 
-        try:
-            with catch_warnings():
-                simplefilter("error", UserWarning)
-                dates = tuple(to_datetime64(t) for t in self.dates)
+        _validate_regularization(self.regularization, "Changepoint regularization")
+        object.__setattr__(
+            self,
+            "dates",
+            _ordered_dates(self.dates, "Changepoints")
+        )
 
-        except (TypeError, ValueError, UserWarning) as exc:
-            raise ValueError("Changepoints must be timezone-naive timestamps.") from exc
 
-        if any(np.isnat(t) for t in dates):
-            raise ValueError("Changepoints cannot contain missing timestamps.")
+def _validate_regularization(value: float, name: str) -> None:
+    if not isfinite(value) or value < 0:
+        raise ValueError(f"{name} must be finite and nonnegative.")
 
-        if any(a >= b for a, b in zip(dates, dates[1:])):
-            raise ValueError("Changepoints must be strictly increasing.")
 
-        object.__setattr__(self, "dates", dates)
+def _ordered_dates(values: Sequence, name: str) -> tuple[np.datetime64, ...]:
+    if isinstance(values, str) or not len(values):
+        raise ValueError(
+            f"Provide a nonempty sequence of {name.lower()} timestamps."
+            )
+
+    try:
+        with catch_warnings():
+            simplefilter("error", UserWarning)
+            dates = tuple(to_datetime64(t) for t in values)
+
+    except (TypeError, ValueError, UserWarning) as exc:
+        raise ValueError(f"{name} must be timezone-naive timestamps.") from exc
+
+    if any(np.isnat(t) for t in dates):
+        raise ValueError(f"{name} cannot contain missing timestamps.")
+
+    if any(a >= b for a, b in zip(dates, dates[1:])):
+        raise ValueError(f"{name} must be strictly increasing.")
+
+    return dates

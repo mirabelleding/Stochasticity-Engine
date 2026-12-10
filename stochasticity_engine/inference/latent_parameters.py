@@ -12,6 +12,7 @@ from stochasticity_engine.inference.branching import (
     spectral_radius,
     spectral_radius_gradient,
 )
+from stochasticity_engine.mechanisms.baseline_design import BaselineDesign
 from stochasticity_engine.mechanisms.latent_state import generator
 from stochasticity_engine.mechanisms.marks import fit_categorical
 
@@ -119,6 +120,8 @@ def prepare_latent_parameters(
     mark_regularization: float,
     return_gradient: bool = False,
     mark_smoothing: float = 0.,
+    batch_mean_sizes: np.ndarray | None = None,
+    design: BaselineDesign | None = None,
 ):
     active = totals > 0
     empirical = totals[active] / exposure[active]
@@ -148,7 +151,11 @@ def prepare_latent_parameters(
         if cross_excitation
         else active
     )
-    mean_sizes = mean_batch_sizes(event_dimensions, totals)
+    mean_sizes = (
+        mean_batch_sizes(event_dimensions, totals)
+        if batch_mean_sizes is None
+        else batch_mean_sizes
+    )
     n_excitation = int(enabled.sum()) if excitation else 0
 
     baseline, mechanisms, contrast, transition, marks, branching, decay = (
@@ -189,13 +196,13 @@ def prepare_latent_parameters(
         return rates, params, q, multipliers, log_marks, alpha, beta
 
     def penalty(vector: np.ndarray) -> float:
-        calendar_penalty = (
-            regularization / 2 * np.sum(vector[mechanisms][:31]**2)
-            if calendar
+        mechanism_penalty = (
+            design.penalty(vector[mechanisms])[0] if design is not None
+            else regularization / 2 * np.sum(vector[mechanisms][:31]**2) if calendar
             else 0.
         )
         return float(
-            calendar_penalty
+            mechanism_penalty
             + mark_regularization / 2
             * np.sum((vector[marks] - mark_reference)**2)
         )
@@ -281,7 +288,10 @@ def prepare_latent_parameters(
         gradient[baseline] = -dr[active] * rates[active]
         gradient[mechanisms] = -dp
 
-        if calendar:
+        if design is not None:
+            gradient[mechanisms] += design.penalty(params)[1]
+
+        elif calendar:
             gradient[mechanisms][:31] += regularization * params[:31]
 
         if modulate_baseline:

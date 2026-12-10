@@ -9,6 +9,7 @@ from scipy.optimize import OptimizeResult, minimize
 from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.inference.latent_parameters import prepare_latent_parameters
+from stochasticity_engine.mechanisms.baseline_design import BaselineDesign
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
 from stochasticity_engine.mechanisms.excitation import (
     excitation_gradient,
@@ -110,16 +111,22 @@ def prepare_latent(
     mark_codes: Sequence[np.ndarray] = (),
     excitation: bool = False,
     timeline: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, int, float] | None = None,
+    design: BaselineDesign | None = None,
 ) -> tuple[Callable, np.ndarray, np.datetime64, float]:
     boundaries = _boundaries(
         timestamps, starts, ends,
-        calendar, changepoints,
+        calendar if design is None else False, changepoints,
     )
-    origin = boundaries[0]
+
+    if design is not None:
+        left, right, _ = design.segments(starts, ends, interval_dimensions)
+        boundaries = np.union1d(boundaries, np.r_[left, right])
+
+    origin = boundaries[0] if design is None else design.origin
     scale = (
         float(elapsed_hours(boundaries[-1], origin))
         if trend else 1.
-    )
+    ) if design is None else design.scale
 
     durations = (
         np.diff(boundaries)
@@ -183,11 +190,15 @@ def prepare_latent(
         else len(changepoints)
     )
 
-    if calendar:
-        weekdays, hours = np.divmod(weekly_hour_index(boundaries), 24)
+    if design is not None:
+        values, slopes = design.matrices(boundaries)
 
-    if cp.start != cp.stop:
-        regimes = changepoint_index(boundaries, changepoints)
+    else:
+        if calendar:
+            weekdays, hours = np.divmod(weekly_hour_index(boundaries), 24)
+
+        if cp.start != cp.stop:
+            regimes = changepoint_index(boundaries, changepoints)
 
     if excitation and timeline is None:
         timeline = prepare_excitation(
@@ -239,22 +250,26 @@ def prepare_latent(
         )
         parameter_gradient = np.zeros_like(params)
 
-        if calendar:
-            parameter_gradient[cal] = np.r_[
-                np.bincount(weekdays, weights=log_gradient, minlength=7),
-                np.bincount(hours, weights=log_gradient, minlength=24),
-            ]
+        if design is not None:
+            parameter_gradient = values.T @ log_gradient + slopes[:-1].T @ result.slope
 
-        if trend:
-            parameter_gradient[tr] = (
-                log_gradient @ times + result.slope / scale
-            )
+        else:
+            if calendar:
+                parameter_gradient[cal] = np.r_[
+                    np.bincount(weekdays, weights=log_gradient, minlength=7),
+                    np.bincount(hours, weights=log_gradient, minlength=24),
+                ]
 
-        if cp.start != cp.stop:
-            parameter_gradient[cp] = np.bincount(
-                regimes, weights=log_gradient,
-                minlength=cp.stop - cp.start + 1,
-            )[1:]
+            if trend:
+                parameter_gradient[tr] = (
+                    log_gradient @ times + result.slope / scale
+                )
+
+            if cp.start != cp.stop:
+                parameter_gradient[cp] = np.bincount(
+                    regimes, weights=log_gradient,
+                    minlength=cp.stop - cp.start + 1,
+                )[1:]
 
         mark_gradients = []
 
@@ -289,16 +304,22 @@ def prepare_latent(
         beta: float | None = None, *, return_states: bool = False,
         gradient: bool = False,
     ) -> tuple[float, np.ndarray | tuple]:
-        log_multiplier = np.zeros(len(boundaries))
-        if calendar:
-            log_multiplier += params[cal][weekdays] + params[cal][7 + hours]
+        if design is not None:
+            log_multiplier = values @ params
+            slope = slopes[:-1] @ params
 
-        if trend:
-            log_multiplier += params[tr][0] * times
+        else:
+            log_multiplier = np.zeros(len(boundaries))
+            if calendar:
+                log_multiplier += params[cal][weekdays] + params[cal][7 + hours]
 
-        if cp.start != cp.stop:
-            log_multiplier += np.r_[0., params[cp]][regimes]
-        slope = float(params[tr][0] / scale) if trend else 0.
+            if trend:
+                log_multiplier += params[tr][0] * times
+
+            if cp.start != cp.stop:
+                log_multiplier += np.r_[0., params[cp]][regimes]
+            slope = float(params[tr][0] / scale) if trend else 0.
+
         active = np.zeros(n_dimensions, dtype=np.int64)
         total_rates = np.empty(len(changes) - 1)
 
@@ -349,7 +370,7 @@ def prepare_latent(
         if gradient:
             result = filter_gradient(
                 q, durations, hazards, emissions,
-                slope=slope, trend=trend,
+                slope=slope, trend=trend if design is None else design.varying,
             )
             derivatives = differentiate(
                 result, rates, params, multipliers,
@@ -393,6 +414,8 @@ def fit_latent(
     mark_regularization: float = 1.,
     mark_smoothing: float = 0.,
     maxiter: int = 1000,
+    batch_mean_sizes: np.ndarray | None = None,
+    design: BaselineDesign | None = None,
 ) -> LatentFit:
     if (
         states < 2
@@ -424,6 +447,7 @@ def fit_latent(
         mark_codes=mark_codes,
         excitation=excitation,
         timeline=timeline,
+        design=design,
     )
     arrival_dims = (
         event_dimensions
@@ -443,7 +467,8 @@ def fit_latent(
         0 if changepoints is None else len(changepoints),
     )
     unpack, penalty, bounds, constraints, initialize, pullback = prepare_latent_parameters(
-        event_dimensions, totals, exposure, states, cp.stop,
+        event_dimensions, totals, exposure, states,
+        cp.stop if design is None else design.size,
         modulate_baseline=modulate_baseline,
         modulate_marks=modulate_marks,
         calendar=calendar,
@@ -454,6 +479,8 @@ def fit_latent(
         regularization=regularization,
         mark_regularization=mark_regularization,
         mark_smoothing=mark_smoothing,
+        batch_mean_sizes=batch_mean_sizes,
+        design=design,
         return_gradient=True,
     )
 

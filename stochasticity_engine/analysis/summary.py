@@ -15,6 +15,7 @@ from stochasticity_engine.evaluation.metrics import evaluate_fit
 from stochasticity_engine.inference.branching import spectral_radius
 from stochasticity_engine.inference.latent import LatentFit
 from stochasticity_engine.inference.process import ProcessFit
+from stochasticity_engine.mechanisms.baseline_design import CALENDAR_SIZES
 from stochasticity_engine.mechanisms.latent_state import stationary_distribution
 
 if TYPE_CHECKING:
@@ -271,10 +272,10 @@ def build_summary(
         fitted, float(exposure_hours.sum()), calendar=calendar,
         modulate_baseline=modulate_baseline,
     )
-    mean_sizes = np.divide(
-        event_counts, arrival_counts,
-        out=np.ones(len(arrival_counts)),
-        where=arrival_counts > 0,
+    mean_sizes = (
+        np.ones(len(arrival_counts))
+        if fitted.batch is None
+        else fitted.batch.mean_sizes
     )
     baseline = {
         "dimension": list(fitted.dimensions),
@@ -307,31 +308,75 @@ def build_summary(
         },
         "Baseline Parameters": baseline,
     }
-    cal, tr, cp = parameter_slices(calendar, trend, len(changepoints))
+    design = fitted.baseline_design
     params = temporal.params
 
-    if calendar:
-        effects = params[cal]
-        sections["Weekday Effects"] = _effects(day_abbr, effects[:7], "weekday")
-        sections["Hourly Effects"] = _effects(
-            [f"{h:02d}:00" for h in range(24)], effects[7:], "hour",
-        )
+    if design is not None:
+        names = {"weekday": "Weekday Effects", "hour": "Hourly Effects",
+                 "weekhour": "Weekly Hour Effects", "month": "Monthly Effects"}
+        cursor = 0
 
-    if trend:
-        slope = float(params[tr][0] / temporal.trend_scale_hours)
-        sections["Trend Parameters"] = {
-            "origin": temporal.origin,
-            "scale_hours": temporal.trend_scale_hours,
-            "scaled_coefficient": float(params[tr][0]),
-            "log_slope_per_hour": slope,
-            "hourly_multiplier": float(np.exp(slope)),
-        }
+        for component in design.components:
+            stop = cursor + CALENDAR_SIZES[component]
+            labels = [label for _, label in design.labels[cursor:stop]]
+            sections[names[component]] = _effects(labels, params[cursor:stop], component)
+            cursor = stop
 
-    if len(changepoints):
-        sections["Changepoint Effects"] = _effects(
-            [str(temporal.origin), *map(str, changepoints)],
-            np.r_[0., params[cp]], "regime_start",
+        for group, name in (("trend", "Trend Parameters"),
+                            ("level change", "Changepoint Level Effects"),
+                            ("slope change", "Changepoint Slope Changes")):
+            indices = [i for i, (kind, _) in enumerate(design.labels) if kind == group]
+
+            if indices:
+                labels = [design.labels[i][1] for i in indices]
+                coefficients = params[indices]
+
+                if group == "level change":
+                    sections[name] = _effects(labels, coefficients, "changepoint")
+
+                else:
+                    slopes = coefficients / design.scale
+                    sections[name] = {
+                        "parameter": labels,
+                        "scaled_coefficient": coefficients,
+                        "log_slope_per_hour": slopes,
+                        "hourly_multiplier": np.exp(slopes),
+                    }
+
+        sections["Model Statistics"]["trend_form"] = (
+            None if design.trend is None else type(design.trend).__name__
         )
+        sections["Model Statistics"]["changepoint_effect"] = (
+            None if design.changepoints is None else design.changepoints.effect
+        )
+        sections["Model Statistics"]["trend_scale_hours"] = design.scale
+
+    else:
+        cal, tr, cp = parameter_slices(calendar, trend, len(changepoints))
+        params = temporal.params
+
+        if calendar:
+            effects = params[cal]
+            sections["Weekday Effects"] = _effects(day_abbr, effects[:7], "weekday")
+            sections["Hourly Effects"] = _effects(
+                [f"{h:02d}:00" for h in range(24)], effects[7:], "hour",
+            )
+
+        if trend:
+            slope = float(params[tr][0] / temporal.trend_scale_hours)
+            sections["Trend Parameters"] = {
+                "origin": temporal.origin,
+                "scale_hours": temporal.trend_scale_hours,
+                "scaled_coefficient": float(params[tr][0]),
+                "log_slope_per_hour": slope,
+                "hourly_multiplier": float(np.exp(slope)),
+            }
+
+        if len(changepoints):
+            sections["Changepoint Effects"] = _effects(
+                [str(temporal.origin), *map(str, changepoints)],
+                np.r_[0., params[cp]], "regime_start",
+            )
 
     if excitation:
         sections.update(_excitation_sections(fitted, mean_sizes))
@@ -374,7 +419,28 @@ def build_summary(
 
     if fitted.batch is not None:
         batch = fitted.batch
-        table = _mark_table(fitted.dimensions, tuple(batch.sizes), batch.probabilities)
+        categories = tuple(batch.sizes)
+        probabilities = batch.probabilities
+
+        if batch.distribution != "empirical":
+            # Show the omitted mass without truncating the fitted distribution.
+            categories = (*categories, "Other sizes")
+            probabilities = np.column_stack((
+                probabilities, np.maximum(0., 1 - probabilities.sum(axis=1)),
+            ))
+            parameter = (
+                "success_probability"
+                if batch.distribution == "geometric"
+                else "excess_mean"
+            )
+            sections["Batch Parameters"] = {
+                "dimension": list(fitted.dimensions),
+                "distribution": [batch.distribution] * len(fitted.dimensions),
+                parameter: batch.parameter,
+                "mean_batch_size": mean_sizes,
+            }
+
+        table = _mark_table(fitted.dimensions, categories, probabilities)
         table["batch_size"] = table.pop("category")
         sections["Batch Distribution"] = table
 

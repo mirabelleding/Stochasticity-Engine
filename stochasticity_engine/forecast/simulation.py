@@ -29,6 +29,9 @@ def simulate_arrivals(
     start: float,
     rng: np.random.Generator,
     max_arrivals: int,
+    batch_kind: int = 0,
+    batch_parameter: np.ndarray | None = None,
+    interval_slopes: np.ndarray | None = None,
 ) -> ArrivalPath:
     # Joint thinning of arrivals and CTMC jumps, with a piecewise intensity envelope.
     state = np.searchsorted(initial, rng.random(), side="right")
@@ -43,12 +46,13 @@ def simulate_arrivals(
     for i in range(len(boundaries) - 1):
         left, right = boundaries[i:i + 2]
         rates = baseline[i]
+        local_slope = slope if interval_slopes is None else interval_slopes[i]
         total_rate = rates.sum()
 
         while time < right:
             offset = time - left
             peak = np.exp(
-                slope * (right - left if slope > 0 else offset)
+                local_slope * (right - left if local_slope > 0 else offset)
             )
             bound = (
                 total_rate * multipliers[state] * peak
@@ -94,7 +98,7 @@ def simulate_arrivals(
 
             draw -= exit_rate
             intensity = (
-                rates * multipliers[state] * np.exp(slope * (time - left))
+                rates * multipliers[state] * np.exp(local_slope * (time - left))
                 + excitation
             )
             cumulative = 0.
@@ -103,9 +107,17 @@ def simulate_arrivals(
                 cumulative += intensity[d]
 
                 if draw < cumulative:
-                    size = support[np.searchsorted(
-                        batch_cdf[d], rng.random(), side="right",
-                    )]
+                    if batch_parameter is not None and batch_kind == 1:
+                        size = rng.geometric(batch_parameter[d])
+
+                    elif batch_parameter is not None and batch_kind == 2:
+                        size = 1 + rng.poisson(batch_parameter[d])
+
+                    else:
+                        size = support[np.searchsorted(
+                            batch_cdf[d], rng.random(), side="right",
+                        )]
+
                     if alpha.ndim == 1:
                         excitation[d] += alpha[d] * size
 

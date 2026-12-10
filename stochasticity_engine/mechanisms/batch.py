@@ -3,14 +3,51 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import numpy as np
+from scipy.stats import geom, poisson
 
 from stochasticity_engine.mechanisms.marks import fit_categorical
+from stochasticity_engine.specifications import BatchArrival
 
 
 class BatchFit(NamedTuple):
+    # For parametric laws these arrays contain only the reported size probabilities.
     sizes: np.ndarray
     probabilities: np.ndarray
     log_likelihood: float
+    distribution: str = "empirical"
+    parameter: np.ndarray | None = None
+
+    @property
+    def mean_sizes(self) -> np.ndarray:
+        if self.distribution == "geometric":
+            return 1 / self.parameter
+
+        if self.distribution == "shifted_poisson":
+            return 1 + self.parameter
+
+        means = self.probabilities @ self.sizes
+
+        return np.where(means > 0, means, 1.)
+
+    def log_probabilities(
+        self,
+        sizes: np.ndarray,
+        dimensions: np.ndarray,
+    ) -> np.ndarray:
+        if self.distribution == "geometric":
+            return geom.logpmf(sizes, self.parameter[dimensions])
+
+        if self.distribution == "shifted_poisson":
+            return poisson.logpmf(sizes - 1, self.parameter[dimensions])
+
+        codes = np.minimum(np.searchsorted(self.sizes, sizes), len(self.sizes) - 1)
+        probabilities = np.where(
+            self.sizes[codes] == sizes,
+            self.probabilities[dimensions, codes], 0.,
+        )
+
+        with np.errstate(divide="ignore"):
+            return np.log(probabilities)
 
 
 def prepare_batches(
@@ -40,10 +77,53 @@ def fit_batch_sizes(
     sizes: np.ndarray,
     arrival_dimensions: np.ndarray,
     n_dimensions: int,
+    *,
+    specification: BatchArrival = BatchArrival(),
 ) -> BatchFit:
-    support, codes = np.unique(sizes, return_inverse=True)
-    probabilities, ll = fit_categorical(
-        codes, arrival_dimensions, n_dimensions, support.size,
-    )
+    distribution, smoothing = specification.distribution, specification.smoothing
 
-    return BatchFit(support, probabilities, ll)
+    if distribution == "empirical":
+        support = (
+            np.unique(sizes)
+            if specification.support is None
+            else np.asarray(specification.support, dtype=np.int64)
+        )
+
+        if not np.isin(sizes, support).all():
+            raise ValueError("Observed batch sizes outside the specified support.")
+
+        probabilities, ll = fit_categorical(
+            np.searchsorted(support, sizes), arrival_dimensions,
+            n_dimensions, support.size, smoothing=smoothing,
+        )
+
+        return BatchFit(support, probabilities, ll)
+
+    counts = np.bincount(arrival_dimensions, minlength=n_dimensions)
+    excess = np.bincount(
+        arrival_dimensions, weights=sizes - 1, minlength=n_dimensions,
+    )
+    # The finite arrays are for reporting only; evaluation and simulation use the full law.
+    support = np.unique(np.r_[1, sizes])
+
+    if distribution == "geometric":
+        # Beta(a, a) posterior mean for the geometric success probability.
+        denominator = counts + excess + 2 * smoothing
+        parameter = np.divide(
+            counts + smoothing, denominator,
+            out=np.ones(n_dimensions), where=denominator > 0,
+        )
+        probabilities = geom.pmf(support[None, :], parameter[:, None])
+        ll = geom.logpmf(sizes, parameter[arrival_dimensions]).sum()
+
+    else:
+        # Gamma(a, rate=a) posterior mean for the Poisson excess count.
+        denominator = counts + smoothing
+        parameter = np.divide(
+            excess + smoothing, denominator,
+            out=np.zeros(n_dimensions), where=denominator > 0,
+        )
+        probabilities = poisson.pmf(support[None, :] - 1, parameter[:, None])
+        ll = poisson.logpmf(sizes - 1, parameter[arrival_dimensions]).sum()
+
+    return BatchFit(support, probabilities, float(ll), distribution, parameter)

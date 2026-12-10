@@ -10,6 +10,7 @@ from scipy.special import exprel, xlogy
 from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.mechanisms.baseline import fit_baseline
+from stochasticity_engine.mechanisms.baseline_design import BaselineDesign, prepare_design_integral
 from stochasticity_engine.mechanisms.changepoints import (
     changepoint_index,
     split_exposure,
@@ -124,10 +125,14 @@ def prepare_baseline_integral(
     calendar: bool = False,
     trend: bool = False,
     changepoints: np.ndarray | None = None,
+    design: BaselineDesign | None = None,
 ) -> tuple[
     Callable[[np.ndarray, np.ndarray | None], tuple[np.ndarray, np.ndarray, np.ndarray]],
     np.datetime64, float,
 ]:
+    if design is not None:
+        return prepare_design_integral(design, starts, ends, interval_dimensions, totals)
+
     n_cuts = 0 if changepoints is None else len(changepoints)
     cal, tr, cp = parameter_slices(calendar, trend, n_cuts)
     n_dimensions = totals.size
@@ -292,6 +297,7 @@ def prepare_deterministic(
     trend: bool = False,
     changepoints: np.ndarray | None = None,
     regularization: float = 1.0,
+    design: BaselineDesign | None = None,
 ) -> tuple[
     Callable[[np.ndarray], tuple[float, np.ndarray, np.ndarray]],
     np.ndarray, np.datetime64, float,
@@ -303,31 +309,44 @@ def prepare_deterministic(
         interval_dimensions, totals,
         calendar=calendar, trend=trend,
         changepoints=changepoints,
+        design=design,
     )
     n_cuts = 0 if changepoints is None else len(changepoints)
     cal, tr, cp = parameter_slices(calendar, trend, n_cuts)
-    observed = np.zeros(cp.stop)
+    if design is not None:
+        values, _ = design.matrices(timestamps)
+        observed = np.asarray(values.sum(axis=0)).ravel()
 
-    if calendar:
-        bins = np.bincount(
-            weekly_hour_index(timestamps),
-            minlength=WEEK_HOURS,
-        ).reshape(7, 24)
-        observed[cal] = np.r_[bins.sum(axis=1), bins.sum(axis=0)]
+    else:
+        observed = np.zeros(cp.stop)
 
-    if trend:
-        observed[tr] = elapsed_hours(timestamps, origin).sum() / scale
+        if calendar:
+            bins = np.bincount(
+                weekly_hour_index(timestamps),
+                minlength=WEEK_HOURS,
+            ).reshape(7, 24)
+            observed[cal] = np.r_[bins.sum(axis=1), bins.sum(axis=0)]
 
-    if n_cuts:
-        regimes = changepoint_index(timestamps, changepoints)
-        observed[cp] = np.bincount(regimes, minlength=n_cuts + 1)[1:]
+        if trend:
+            observed[tr] = elapsed_hours(timestamps, origin).sum() / scale
+
+        if n_cuts:
+            regimes = changepoint_index(timestamps, changepoints)
+            observed[cp] = np.bincount(regimes, minlength=n_cuts + 1)[1:]
 
     def evaluate(params: np.ndarray) -> tuple[float, np.ndarray, np.ndarray]:
         log_totals, gradient, _ = integrate(params, None)
         gradient -= observed
-        gradient[cal] += regularization * params[cal]
         loss = totals @ log_totals - observed @ params
-        loss += regularization / 2 * (params[cal] @ params[cal])
+
+        if design is not None:
+            penalty, penalty_gradient = design.penalty(params)
+            loss += penalty
+            gradient += penalty_gradient
+
+        else:
+            gradient[cal] += regularization * params[cal]
+            loss += regularization / 2 * (params[cal] @ params[cal])
 
         return float(loss), gradient, log_totals
 
@@ -346,9 +365,11 @@ def fit_deterministic(
     trend: bool = False,
     changepoints: np.ndarray | None = None,
     regularization: float = 1.0,
+    design: BaselineDesign | None = None,
 ) -> DeterministicFit:
     if (
-        not calendar
+        design is None
+        and not calendar
         and not trend
         and (changepoints is None or not len(changepoints))
     ):
@@ -368,6 +389,7 @@ def fit_deterministic(
         timestamps, event_dimensions, starts, ends, interval_dimensions,
         n_dimensions, calendar=calendar, trend=trend, changepoints=changepoints,
         regularization=regularization,
+        design=design,
     )
     cal, _, cp = parameter_slices(
         calendar, trend,
@@ -375,7 +397,7 @@ def fit_deterministic(
         if changepoints is None
         else len(changepoints),
     )
-    params = np.zeros(cp.stop)
+    params = np.zeros(cp.stop if design is None else design.size)
     result = minimize(
         lambda p: evaluate(p)[:2],
         params,
@@ -391,7 +413,10 @@ def fit_deterministic(
     loss, _, log_totals = evaluate(params)
     # Restore omitted constants and exclude the L2 penalty from the likelihood.
     ll = xlogy(totals, totals).sum() - totals.sum() - loss
-    ll += regularization / 2 * (params[cal] @ params[cal])
+    ll += (
+        regularization / 2 * (params[cal] @ params[cal])
+        if design is None else design.penalty(params)[0]
+    )
     rates = np.exp(
         np.log(
             totals,

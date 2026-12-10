@@ -8,7 +8,11 @@ from stochasticity_engine import (
     ModelOptimizer,
     TemporalPointProcess,
 )
-from stochasticity_engine.core.errors import ConvergenceError
+from stochasticity_engine.core.errors import (
+    ConvergenceError,
+    ConvergenceWarning,
+    NoValidModelError,
+)
 
 
 @pytest.fixture
@@ -45,16 +49,19 @@ def test_failed_candidate_is_recorded(records, monkeypatch, method):
         return fit(self)
 
     monkeypatch.setattr(TemporalPointProcess, "fit", fit_with_failure)
-    optimizer = ModelOptimizer(
-        *records, timestamp="time", method=method, seed=7,
-        search_space={
-            "periodicity": [Calendar(), None],
-            "trend": [None, LinearTrend()],
-        },
-        test_size=.5,
-    ).run()
+    with pytest.warns(ConvergenceWarning) as warnings:
+        optimizer = ModelOptimizer(
+            *records, timestamp="time", method=method, seed=7,
+            search_space={
+                "periodicity": [Calendar(), None],
+                "trend": [None, LinearTrend()],
+            },
+            test_size=.5,
+        ).run()
     table = optimizer.results
     failed = table.filter(pl.col("converged") == False)
+
+    assert len(warnings) == 2
     assert table.height == 4
     assert failed.height == 2
     assert failed["bic"].null_count() == 2
@@ -73,11 +80,20 @@ def test_all_candidates_fail(records, monkeypatch):
     monkeypatch.setattr(TemporalPointProcess, "fit", fail)
     optimizer = ModelOptimizer(
         *records, timestamp="time", configurations=[{}, {"periodicity": Calendar()}],
-    ).run()
-    assert optimizer.results.height == 2
-    assert optimizer.results["converged"].to_list() == [False, False]
-    assert optimizer.results.schema["bic"] == pl.Float64
-    assert optimizer.results["bic"].null_count() == 2
+    )
+
+    with (
+        pytest.warns(ConvergenceWarning),
+        pytest.raises(NoValidModelError, match="finite 'bic'") as exc,
+    ):
+        optimizer.run()
+
+    results = exc.value.results
+    assert results is optimizer.results
+    assert results.height == 2
+    assert results["converged"].to_list() == [False, False]
+    assert results.schema["bic"] == pl.Float64
+    assert results["bic"].null_count() == 2
 
     with pytest.raises(RuntimeError, match="No fitted optimal model"):
         _ = optimizer.model

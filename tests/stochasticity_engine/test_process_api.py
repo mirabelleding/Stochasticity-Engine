@@ -109,13 +109,15 @@ def test_hawkes_batch_dispatch(data, cross):
     result = fit_process(*data, excitation=ExponentialKernel(cross), batch=BatchArrival())
     fitted = result.temporal
     mask, _ = prepare_batches(times, dims)
+    np.testing.assert_allclose(result.batch.mean_sizes, [5/3, 5/4, 1.])
     direct = fit_hawkes(
         times, dims, starts, ends, ed, len(labels),
         cross_excitation=cross, arrival_mask=mask, regularization=0.,
+        batch_mean_sizes=result.batch.mean_sizes,
     )
     assert isinstance(fitted, HawkesFit)
-    np.testing.assert_allclose(fitted.alpha, direct.alpha)
-    np.testing.assert_allclose(fitted.terminal_excitation, direct.terminal_excitation)
+    np.testing.assert_allclose(fitted.alpha, direct.alpha, atol=1e-12)
+    np.testing.assert_allclose(fitted.terminal_excitation, direct.terminal_excitation, atol=1e-12)
     assert result.temporal_log_likelihood == pytest.approx(direct.log_likelihood)
     event, integral, _ = excitation_terms(
         *prepare_excitation(times, dims, starts, ends, ed), fitted.alpha, fitted.beta,

@@ -60,6 +60,9 @@ class Future(NamedTuple):
     support: np.ndarray
     batch_cdf: np.ndarray
     mean_sizes: np.ndarray
+    batch_kind: int
+    batch_parameter: np.ndarray
+    interval_slopes: np.ndarray | None = None
 
 
 def _timestamp(value: Timestamp) -> np.datetime64:
@@ -98,27 +101,41 @@ def prepare_future(
     hours = np.arange(first_hour, end.astype("datetime64[h]") + hour, hour)
     hours = hours[hours < end]
     timestamps = np.unique(np.r_[origin, start, hours, end])
+    design = fitted.baseline_design
+
+    if design is not None:
+        timestamps = np.union1d(timestamps, design.boundaries(origin, end))
+
     first = int(np.searchsorted(timestamps, start))
     boundaries = elapsed_hours(timestamps, origin)
     temporal = fitted.temporal
     rates, params = temporal.rates, temporal.params
     n_dimensions = len(rates)
-    cal, tr, cp = parameter_slices(calendar, trend, 0)
-    log_multiplier = np.zeros(len(timestamps))
+    interval_slopes = None
 
-    if calendar:
-        weekdays, hours = np.divmod(weekly_hour_index(timestamps), 24)
-        log_multiplier += params[cal][weekdays] + params[cal][7 + hours]
+    if design is not None:
+        values, slopes = design.matrices(timestamps)
+        log_multiplier = values @ params
+        interval_slopes = slopes[:-1] @ params
+        slope = 0.
 
-    slope = 0.
+    else:
+        cal, tr, cp = parameter_slices(calendar, trend, 0)
+        log_multiplier = np.zeros(len(timestamps))
 
-    if trend:
-        slope = float(params[tr][0] / temporal.trend_scale_hours)
-        log_multiplier += slope * elapsed_hours(timestamps, temporal.origin)
+        if calendar:
+            weekdays, hours = np.divmod(weekly_hour_index(timestamps), 24)
+            log_multiplier += params[cal][weekdays] + params[cal][7 + hours]
 
-    if len(params) > cp.stop:
-        # All fitted changepoints precede the forecast, so the last regime persists.
-        log_multiplier += params[-1]
+        slope = 0.
+
+        if trend:
+            slope = float(params[tr][0] / temporal.trend_scale_hours)
+            log_multiplier += slope * elapsed_hours(timestamps, temporal.origin)
+
+        if len(params) > cp.stop:
+            # All fitted changepoints precede the forecast, so the last regime persists.
+            log_multiplier += params[-1]
 
     baseline = np.exp(log_multiplier)[:, None] * rates
 
@@ -142,15 +159,23 @@ def prepare_future(
         beta = temporal.beta
         terminal = temporal.terminal_excitation
 
-    if fitted.batch is None:
-        support = np.ones(1, dtype=np.int64)
-        probabilities = np.ones((n_dimensions, 1))
+    batch = fitted.batch
+    support = np.ones(1, dtype=np.int64)
+    probabilities = np.ones((n_dimensions, 1))
+    batch_kind = 0
+    batch_parameter = np.ones(n_dimensions)
+    mean_sizes = np.ones(n_dimensions)
 
-    else:
-        support = fitted.batch.sizes
-        probabilities = fitted.batch.probabilities
+    if batch is not None:
+        mean_sizes = batch.mean_sizes
 
-    mean_sizes = probabilities @ support
+        if batch.distribution == "empirical":
+            support = batch.sizes
+            probabilities = batch.probabilities
+
+        else:
+            batch_kind = 1 if batch.distribution == "geometric" else 2
+            batch_parameter = batch.parameter
     batch_cdf = np.cumsum(probabilities, axis=1)
     batch_cdf[:, -1] = 1.
     initial_cdf = np.cumsum(initial)
@@ -162,7 +187,7 @@ def prepare_future(
     return Future(
         timestamps, boundaries, first, baseline, slope,
         q, initial_cdf, multipliers, alpha, beta, terminal,
-        support, batch_cdf, mean_sizes,
+        support, batch_cdf, mean_sizes, batch_kind, batch_parameter, interval_slopes,
     )
 
 
@@ -173,6 +198,7 @@ def _path(future: Future, rng: np.random.Generator, max_arrivals: int):
         future.alpha, future.beta, future.terminal,
         future.support, future.batch_cdf,
         future.boundaries[future.first], rng, max_arrivals,
+        future.batch_kind, future.batch_parameter, future.interval_slopes,
     )
 
 
@@ -244,7 +270,6 @@ def expected_intensity(future: Future) -> np.ndarray:
     if excited:
         size = n_states + (n_dimensions if cross else 1)
         matrix = np.zeros((size, size))
-        matrix[:n_states, :n_states] = q.T + future.slope * np.eye(n_states)
 
         if cross:
             matrix[n_states:, n_states:] = (
@@ -258,6 +283,10 @@ def expected_intensity(future: Future) -> np.ndarray:
             break
 
         duration = future.boundaries[i + 1] - future.boundaries[i]
+
+        if excited:
+            slope = future.slope if future.interval_slopes is None else future.interval_slopes[i]
+            matrix[:n_states, :n_states] = q.T + slope * np.eye(n_states)
 
         if excited and cross:
             matrix[n_states:, :n_states] = np.outer(

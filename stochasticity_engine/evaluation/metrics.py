@@ -31,7 +31,11 @@ def parameter_count(
     temporal = fitted.temporal
     active = int(np.count_nonzero(temporal.rates > 0))
     # Weekday and hour offsets each have one redundant intercept.
-    count = active + len(temporal.params) - (2 if calendar else 0)
+    count = active + (
+        len(temporal.params) - (2 if calendar else 0)
+        if fitted.baseline_design is None
+        else fitted.baseline_design.n_parameters
+    )
     alpha = getattr(temporal, "alpha", None)
 
     if alpha is not None:
@@ -53,7 +57,11 @@ def parameter_count(
         count += active * (len(mark.categories) - 1) * states
 
     if fitted.batch is not None:
-        count += active * (len(fitted.batch.sizes) - 1)
+        count += active * (
+            len(fitted.batch.sizes) - 1
+            if fitted.batch.distribution == "empirical"
+            else 1
+        )
 
     return count
 

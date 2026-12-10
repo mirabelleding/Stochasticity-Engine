@@ -116,13 +116,14 @@ def filter_states(
     hazards: np.ndarray,
     log_emissions: np.ndarray,
     *,
-    slope: float = 0.,
+    slope: float | np.ndarray = 0.,
     return_states: bool = False,
 ) -> tuple[float, np.ndarray]:
     # Row-vector filtering; emission rows correspond to boundary timestamps.
     if not np.all(np.isfinite(initial)):
         raise FloatingPointError("Non-finite initial latent-state probabilities.")
 
+    slopes = np.broadcast_to(np.asarray(slope, dtype=float), durations.shape)
     p = initial
     likelihood = 0.
     states = np.empty_like(log_emissions) if return_states else None
@@ -131,18 +132,19 @@ def filter_states(
         if i:
             hazard = hazards[i - 1]
             duration = durations[i - 1]
+            local_slope = slopes[i - 1]
 
             if np.all(hazard == hazard[0]):
                 # A common hazard changes survival but gives no state information.
                 p = p @ expm(q * duration)
                 p /= p.sum()
                 increment = (
-                    -hazard[0] * duration * exprel(slope * duration)
+                    -hazard[0] * duration * exprel(local_slope * duration)
                     if hazard[0] else 0.
                 )
 
-            elif slope:
-                p, increment = _trend_step(p, q, hazard, duration, slope)
+            elif local_slope:
+                p, increment = _trend_step(p, q, hazard, duration, local_slope)
 
             else:
                 p, increment = _constant_step(p, q, hazard, duration)

@@ -15,7 +15,7 @@ class FilterGradient(NamedTuple):
     generator: np.ndarray
     hazards: np.ndarray
     emissions: np.ndarray
-    slope: float
+    slope: float | np.ndarray
 
 
 _GAUSS = np.sqrt(3.) / 6
@@ -26,12 +26,12 @@ _LATE = .25 - _GAUSS
 def _steps(
     q: np.ndarray, relative: np.ndarray,
     rows: np.ndarray, offsets: np.ndarray, widths: np.ndarray,
-    slope: float, trend: bool,
+    slope: np.ndarray, trend: bool,
 ):
     if trend:
         left = offsets + (.5 - _GAUSS) * widths
         right = offsets + (.5 + _GAUSS) * widths
-        a, b = np.exp(slope * left), np.exp(slope * right)
+        a, b = np.exp(slope[rows] * left), np.exp(slope[rows] * right)
         weights = widths[:, None] * np.stack((
             _EARLY * a + _LATE * b,
             _LATE * a + _EARLY * b,
@@ -62,7 +62,7 @@ def _steps(
 
 def _propagators(
     q: np.ndarray, relative: np.ndarray, durations: np.ndarray,
-    slope: float, trend: bool,
+    slope: np.ndarray, trend: bool,
 ):
     # Limit relative killing underflow without subdividing unexposed gaps.
     contrast = np.any(relative, axis=1)
@@ -71,7 +71,7 @@ def _propagators(
     )
 
     if trend:
-        counts = np.maximum(counts, np.ceil(abs(slope) * durations / .25))
+        counts = np.maximum(counts, np.ceil(np.abs(slope) * durations / .25))
 
     counts = counts.astype(np.int64)
     rows = np.repeat(np.arange(len(durations)), counts)
@@ -196,18 +196,20 @@ def _forward_backward(
 def filter_gradient(
     q: np.ndarray, durations: np.ndarray,
     hazards: np.ndarray, log_emissions: np.ndarray,
-    *, slope: float = 0., trend: bool = False,
+    *, slope: float | np.ndarray = 0., trend: bool = False,
 ) -> FilterGradient:
     # Common killing is integrated exactly, not included in the matrix exponentials.
     common = hazards.min(axis=1)
     relative = hazards - common[:, None]
-    integral = durations * exprel(slope * durations)
+    scalar = np.ndim(slope) == 0
+    slopes = np.broadcast_to(np.asarray(slope, dtype=float), durations.shape)
+    integral = durations * exprel(slopes * durations)
     integral_gradient = (
-        durations**2 * hyp1f1(2., 3., slope * durations) / 2
+        durations**2 * hyp1f1(2., 3., slopes * durations) / 2
     )
-    varying = trend and slope != 0.
+    varying = trend and np.any(slopes != 0.)
     rows, matrices, transitions, lengths, weights, derivative = _propagators(
-        q, relative, durations, slope, varying,
+        q, relative, durations, slopes, varying,
     )
     offsets = np.searchsorted(rows, np.arange(len(durations) + 1))
     peaks = log_emissions.max(axis=1)
@@ -226,42 +228,39 @@ def filter_gradient(
     norms = np.maximum(1., np.abs(adjoints).max(axis=(1, 2)))
     normalized = adjoints / norms[:, None, None]
     transpose = matrices.transpose(0, 2, 1)
-    zero_slope = trend and not varying
-    size = 3 * k if zero_slope else 2 * k
-    blocks = np.zeros((len(matrices), size, size))
+    zero = (slopes[rows] == 0.) & trend
+    blocks = np.zeros((len(matrices), 2*k, 2*k))
     blocks[:, :k, :k] = transpose
-    blocks[:, k:2*k, k:2*k] = transpose
+    blocks[:, k:, k:] = transpose
+    blocks[:, :k, k:] = normalized
+    gradients = expm(blocks)[:, :k, k:]
+    ds = np.zeros_like(durations)
 
-    if zero_slope:
-        # The additional block computes the first time moment of the Frechet derivative.
-        blocks[:, 2*k:, 2*k:] = transpose
+    if np.any(zero):
+        # Exact local first time moment for constant hazards, including mixed slopes.
+        blocks = np.zeros((np.count_nonzero(zero), 3*k, 3*k))
+        blocks[:, :k, :k] = transpose[zero]
+        blocks[:, k:2*k, k:2*k] = transpose[zero]
+        blocks[:, 2*k:, 2*k:] = transpose[zero]
         blocks[:, :k, k:2*k] = np.eye(k)
-        blocks[:, k:2*k, 2*k:] = normalized
+        blocks[:, k:2*k, 2*k:] = normalized[zero]
         exponentials = expm(blocks)
-        gradients = exponentials[:, k:2*k, 2*k:]
-        moments = exponentials[:, :k, 2*k:]
-        moment_diagonal = np.diagonal(moments, axis1=1, axis2=2)
-        moment_diagonal = moment_diagonal * norms[:, None]
-        starts = lengths * (
-            np.arange(len(rows)) - offsets[rows]
-        )
-        derivative = lengths * starts
-        ds = -np.sum(
-            lengths[:, None]**2 * moment_diagonal * relative[rows]
-        )
-
-    else:
-        blocks[:, :k, k:] = normalized
-        gradients = expm(blocks)[:, :k, k:]
-        ds = 0.
+        gradients[zero] = exponentials[:, k:2*k, 2*k:]
+        moment_diagonal = np.diagonal(exponentials[:, :k, 2*k:], axis1=1, axis2=2)
+        moment_diagonal = moment_diagonal * norms[zero, None]
+        starts = lengths[zero] * (np.flatnonzero(zero) - offsets[rows[zero]])
+        derivative[zero] = lengths[zero] * starts
+        np.add.at(ds, rows[zero], -np.sum(
+            lengths[zero, None]**2 * moment_diagonal * relative[rows[zero]], axis=1,
+        ))
 
     gradients = gradients * norms[:, None, None]
     dq = np.einsum("n,nij->ij", lengths, gradients)
     diagonal = np.diagonal(gradients, axis1=1, axis2=2)
     dh = np.zeros_like(hazards)
     np.add.at(dh, rows, -weights[:, None] * diagonal)
-    ds -= np.sum(derivative[:, None] * diagonal * relative[rows])
-    ds -= common @ integral_gradient
+    np.add.at(ds, rows, -np.sum(derivative[:, None] * diagonal * relative[rows], axis=1))
+    ds -= common * integral_gradient
     dh[np.arange(len(hazards)), hazards.argmin(axis=1)] -= (
         dh.sum(axis=1) + integral
     )
@@ -272,4 +271,4 @@ def filter_gradient(
     )
     dq -= np.outer(initial, potential)
 
-    return FilterGradient(float(likelihood), dq, dh, posterior, float(ds))
+    return FilterGradient(float(likelihood), dq, dh, posterior, float(ds.sum()) if scalar else ds)

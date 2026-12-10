@@ -5,6 +5,7 @@ import numpy as np
 import polars as pl
 import pytest
 from stochasticity_engine import BatchArrival, Calendar, LinearTrend, ModelOptimizer
+from stochasticity_engine.core.errors import NoValidModelError
 from stochasticity_engine.evaluation import optimizer as optimization
 from stochasticity_engine.evaluation.acquisition import (
     categorical_kernel,
@@ -90,10 +91,11 @@ def test_no_finite_objective(records):
         test_size=.5, objective="out_of_sample_log_likelihood",
     )
 
-    with pytest.raises(RuntimeError, match="finite objective"):
+    with pytest.raises(NoValidModelError, match="out_of_sample_log_likelihood") as exc:
         optimizer.run()
 
-    assert np.isneginf(optimizer.results["out_of_sample_log_likelihood"][0])
+    assert exc.value.results is optimizer.results
+    assert np.isneginf(exc.value.results["out_of_sample_log_likelihood"][0])
 
 
 @pytest.mark.parametrize("options", [

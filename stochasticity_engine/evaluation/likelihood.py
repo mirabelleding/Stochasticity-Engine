@@ -64,14 +64,9 @@ def _batch_ll(fitted: ProcessFit, out_of_sample: History) -> tuple[int, float]:
     mask, sizes = prepare_batches(
         out_of_sample.timestamps, out_of_sample.event_dimensions,
     )
-    support = fitted.batch.sizes
-    codes = np.searchsorted(support, sizes)
-    indices = np.minimum(codes, len(support) - 1)
-    codes = np.where(support[indices] == sizes, indices, -1)
+    ll = fitted.batch.log_probabilities(sizes, out_of_sample.event_dimensions[mask])
 
-    return len(sizes), _categorical_ll(
-        fitted.batch.probabilities, out_of_sample.event_dimensions[mask], codes,
-    )
+    return len(sizes), float(ll.sum())
 
 
 def _log_rates(
@@ -84,6 +79,12 @@ def _log_rates(
 ) -> np.ndarray:
     temporal = fitted.temporal
     params = temporal.params
+
+    if fitted.baseline_design is not None:
+        values, _ = fitted.baseline_design.matrices(history.timestamps)
+
+        return _log_probabilities(temporal.rates[history.event_dimensions]) + values @ params
+
     cal, tr, cp = parameter_slices(
         calendar, trend,
         0 if changepoints is None else len(changepoints),
@@ -116,7 +117,7 @@ def _rescale_params(
 ) -> np.ndarray:
     params = fitted.temporal.params
 
-    if not trend:
+    if not trend or fitted.baseline_design is not None:
         return params
 
     # Replaying a longer history must not change the fitted hourly slope.
@@ -144,6 +145,10 @@ def _replay(
         else slice(None)
     )
     options = dict(calendar=calendar, trend=trend, changepoints=changepoints)
+
+    if fitted.baseline_design is not None:
+        options["design"] = fitted.baseline_design
+
     exposure = history.starts, history.ends, history.interval_dimensions
     alpha = getattr(temporal, "alpha", None)
     modulated = {
@@ -200,7 +205,9 @@ def _replay(
         calendar=calendar, trend=trend,
     )
     _, _, integral = integrate(params, _log_probabilities(temporal.rates))
-    log_rates = _log_rates(fitted, history, **options)
+    log_rates = _log_rates(
+        fitted, history, calendar=calendar, trend=trend, changepoints=changepoints,
+    )
 
     if alpha is not None:
         timeline = prepare_excitation(

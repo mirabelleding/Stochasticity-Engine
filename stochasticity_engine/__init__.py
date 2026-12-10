@@ -1,4 +1,9 @@
 from stochasticity_engine.analysis.summary import ModelSummary
+from stochasticity_engine.core.errors import (
+    ConvergenceError,
+    ConvergenceWarning,
+    NoValidModelError,
+)
 from stochasticity_engine.evaluation.metrics import Evaluation
 from stochasticity_engine.evaluation.optimizer import ModelOptimizer
 from stochasticity_engine.evaluation.validation import (
@@ -11,25 +16,32 @@ from stochasticity_engine.model import TemporalPointProcess
 from stochasticity_engine.specifications import (
     BatchArrival,
     Calendar,
+    CappedLinearTrend,
     ChangePoint,
     ExponentialKernel,
     LinearTrend,
     MarkovChain,
+    PiecewiseLinearTrend,
 )
 
 __all__ = [
-    "TemporalPointProcess",
-    "ProcessFit",
-    "Forecast",
-    "ModelSummary",
-    "Evaluation",
-    "ChronologicalSplit",
-    "chronological_split",
-    "ModelOptimizer",
-    "Calendar",
-    "LinearTrend",
-    "ExponentialKernel",
-    "MarkovChain",
     "BatchArrival",
+    "Calendar",
+    "CappedLinearTrend",
     "ChangePoint",
+    "ChronologicalSplit",
+    "ConvergenceError",
+    "ConvergenceWarning",
+    "Evaluation",
+    "ExponentialKernel",
+    "Forecast",
+    "LinearTrend",
+    "MarkovChain",
+    "ModelOptimizer",
+    "ModelSummary",
+    "NoValidModelError",
+    "PiecewiseLinearTrend",
+    "ProcessFit",
+    "TemporalPointProcess",
+    "chronological_split",
 ]

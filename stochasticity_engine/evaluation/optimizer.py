@@ -121,7 +121,7 @@ def _candidates(
     if not candidates:
         raise ValueError("Provide at least one model configuration.")
 
-    if len(levels[list(mechanisms).index("batch")]) != 1:
+    if len({config["batch"] is None for config in candidates}) != 1:
         raise ValueError("Optimize models with identical batch conventions.")
 
     return candidates, np.asarray(encoded, dtype=np.int64)
@@ -131,6 +131,8 @@ def _configuration_row(config: Mapping[str, Mechanism | None]) -> dict:
     # Preserve the established column names and concise labels.
     aliases = {
         ("periodicity", "regularization"): "calendar_regularization",
+        ("periodicity", "components"): "calendar_components",
+        ("periodicity", "smoothing"): "calendar_smoothing",
         ("latent", "mark_regularization"): "mark_regularization",
     }
     folded = {
@@ -143,7 +145,7 @@ def _configuration_row(config: Mapping[str, Mechanism | None]) -> dict:
         value = config[name]
         row[name] = None if value is None else type(value).__name__
 
-        for field in fields(specification):
+        for field in fields(specification if value is None else type(value)):
             key = name, field.name
             parameter = None if value is None else getattr(value, field.name)
 
@@ -158,7 +160,13 @@ def _configuration_row(config: Mapping[str, Mechanism | None]) -> dict:
 
             else:
                 column = aliases.get(key, f"{name}_{field.name}")
-                row[column] = list(parameter) if isinstance(parameter, tuple) else parameter
+                if isinstance(parameter, tuple):
+                    parameter = [str(v) if isinstance(v, np.datetime64) else v for v in parameter]
+
+                elif isinstance(parameter, np.datetime64):
+                    parameter = str(parameter)
+
+                row[column] = parameter
 
     return row
 
@@ -356,10 +364,14 @@ class ModelOptimizer:
                 **metric_schema,
                 "evaluate_seconds": pl.Float64,
                 "periodicity": pl.String, "calendar_regularization": pl.Float64,
+                "calendar_components": pl.List(pl.String), "calendar_smoothing": pl.Float64,
+                "trend_regularization": pl.Float64,
+                "changepoints_effect": pl.String, "changepoints_regularization": pl.Float64,
                 "trend": pl.String, "excitation": pl.String, "latent": pl.String,
                 "latent_states": pl.Int64, "latent_modulates": pl.List(pl.String),
                 "mark_regularization": pl.Float64, "latent_maxiter": pl.Int64,
-                "batch": pl.String, "changepoints": pl.List(pl.String),
+                "batch": pl.String, "batch_support": pl.List(pl.Int64),
+                "batch_smoothing": pl.Float64, "changepoints": pl.List(pl.String),
                 "out_of_sample_evaluate_seconds": pl.Float64,
                 "iterations": pl.Int64, "objective_evaluations": pl.Int64,
                 "gradient_evaluations": pl.Int64, "converged": pl.Boolean,

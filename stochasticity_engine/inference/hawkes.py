@@ -19,6 +19,7 @@ from stochasticity_engine.inference.branching import (
 )
 from stochasticity_engine.inference.deterministic import prepare_baseline_integral
 from stochasticity_engine.core.errors import ConvergenceError
+from stochasticity_engine.mechanisms.baseline_design import BaselineDesign
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
 from stochasticity_engine.mechanisms.excitation import (
     excitation_gradient,
@@ -55,6 +56,7 @@ def prepare_hawkes(
     cross_excitation: bool = False,
     arrival_mask: np.ndarray | None = None,
     regularization: float = 1.0,
+    design: BaselineDesign | None = None,
 ) -> tuple[
     Callable[[np.ndarray], tuple[float, np.ndarray]],
     np.ndarray, np.ndarray, np.datetime64, float,
@@ -69,6 +71,7 @@ def prepare_hawkes(
     integrate, origin, scale = prepare_baseline_integral(
         starts, ends, interval_dimensions, totals,
         calendar=calendar, trend=trend, changepoints=changepoints,
+        design=design,
     )
     cal, tr, cp = parameter_slices(
         calendar, trend,
@@ -76,8 +79,8 @@ def prepare_hawkes(
         if changepoints is None
         else len(changepoints),
     )
-    zero = np.zeros(cp.stop)
-    if cp.stop:
+    zero = np.zeros(cp.stop if design is None else design.size)
+    if zero.size:
         log_exposure = np.log(
             np.bincount(
                 interval_dimensions,
@@ -106,16 +109,20 @@ def prepare_hawkes(
         else (n_dimensions,)
     )
     baseline_end = n_dimensions
-    mechanism_end = baseline_end + cp.stop
+    mechanism_end = baseline_end + zero.size
 
-    if calendar:
-        weekdays, hours = np.divmod(weekly_hour_index(timestamps), 24)
+    if design is not None:
+        values, _ = design.matrices(timestamps)
 
-    if trend:
-        times = elapsed_hours(timestamps, origin) / scale
+    else:
+        if calendar:
+            weekdays, hours = np.divmod(weekly_hour_index(timestamps), 24)
 
-    if cp.start != cp.stop:
-        regimes = changepoint_index(timestamps, changepoints)
+        if trend:
+            times = elapsed_hours(timestamps, origin) / scale
+
+        if cp.start != cp.stop:
+            regimes = changepoint_index(timestamps, changepoints)
 
     def evaluate(vector: np.ndarray) -> tuple[float, np.ndarray]:
         log_rates = log_scale + vector[:baseline_end]
@@ -127,14 +134,18 @@ def prepare_hawkes(
         with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
             event_log = log_rates[event_dimensions].copy()
 
-            if calendar:
-                event_log += params[cal][weekdays] + params[cal][7 + hours]
+            if design is not None:
+                event_log += values @ params
 
-            if trend:
-                event_log += params[tr][0] * times
+            else:
+                if calendar:
+                    event_log += params[cal][weekdays] + params[cal][7 + hours]
 
-            if cp.start != cp.stop:
-                event_log += np.r_[0., params[cp]][regimes]
+                if trend:
+                    event_log += params[tr][0] * times
+
+                if cp.start != cp.stop:
+                    event_log += np.r_[0., params[cp]][regimes]
 
             events, integrated, _ = excitation_terms(*timeline, alpha, beta)
             log_intensity = np.logaddexp(event_log, np.log(events))
@@ -145,7 +156,12 @@ def prepare_hawkes(
                 else log_intensity[arrival_mask]
             )
             loss = compensator.sum() + integrated.sum() - arrival_log.sum()
-            loss += regularization / 2 * (params[cal] @ params[cal])
+            if design is not None:
+                penalty, penalty_gradient = design.penalty(params)
+                loss += penalty
+
+            else:
+                loss += regularization / 2 * (params[cal] @ params[cal])
 
             if arrival_mask is None:
                 event_weights = np.exp(-log_intensity)
@@ -171,22 +187,26 @@ def prepare_hawkes(
                 minlength=n_dimensions,
             )
 
-            if calendar:
-                gradient[cal] -= np.r_[
-                    np.bincount(weekdays, weights=responsibility, minlength=7),
-                    np.bincount(hours, weights=responsibility, minlength=24),
-                ]
-                gradient[cal] += regularization * params[cal]
+            if design is not None:
+                gradient += penalty_gradient - values.T @ responsibility
 
-            if trend:
-                gradient[tr] -= responsibility @ times
+            else:
+                if calendar:
+                    gradient[cal] -= np.r_[
+                        np.bincount(weekdays, weights=responsibility, minlength=7),
+                        np.bincount(hours, weights=responsibility, minlength=24),
+                    ]
+                    gradient[cal] += regularization * params[cal]
 
-            if cp.start != cp.stop:
-                gradient[cp] -= np.bincount(
-                    regimes,
-                    weights=responsibility,
-                    minlength=cp.stop - cp.start + 1,
-                )[1:]
+                if trend:
+                    gradient[tr] -= responsibility @ times
+
+                if cp.start != cp.stop:
+                    gradient[cp] -= np.bincount(
+                        regimes,
+                        weights=responsibility,
+                        minlength=cp.stop - cp.start + 1,
+                    )[1:]
 
             amplitude_gradient, decay_gradient = excitation_gradient(
                 *timeline, alpha, beta, event_weights,
@@ -223,6 +243,8 @@ def fit_hawkes(
     cross_excitation: bool = False,
     arrival_mask: np.ndarray | None = None,
     regularization: float = 1.0,
+    batch_mean_sizes: np.ndarray | None = None,
+    design: BaselineDesign | None = None,
 ) -> HawkesFit:
     evaluate, log_scale, params, origin, scale, timeline = prepare_hawkes(
         timestamps, event_dimensions,
@@ -233,6 +255,7 @@ def fit_hawkes(
         cross_excitation=cross_excitation,
         arrival_mask=arrival_mask,
         regularization=regularization,
+        design=design,
     )
     active = np.isfinite(log_scale)
     shape = (
@@ -245,13 +268,16 @@ def fit_hawkes(
         if cross_excitation
         else active
     )
-    mean_sizes = np.ones(n_dimensions)
+    mean_sizes = batch_mean_sizes
 
-    if arrival_mask is not None:
-        arrivals = np.bincount(
-            event_dimensions[arrival_mask], minlength=n_dimensions,
-        )
-        mean_sizes = mean_batch_sizes(event_dimensions, arrivals)
+    if mean_sizes is None:
+        mean_sizes = np.ones(n_dimensions)
+
+        if arrival_mask is not None:
+            arrivals = np.bincount(
+                event_dimensions[arrival_mask], minlength=n_dimensions,
+            )
+            mean_sizes = mean_batch_sizes(event_dimensions, arrivals)
     # A source batch generates E[size] times the per-occurrence offspring.
     branching = (
         (
@@ -347,8 +373,8 @@ def fit_hawkes(
     alpha = beta * result.x[mechanism_end:-1].reshape(shape)
     _, _, terminal = excitation_terms(*timeline, alpha, beta)
     penalty = (
-        regularization / 2 * (params[:31] @ params[:31])
-        if calendar
+        design.penalty(params)[0] if design is not None
+        else regularization / 2 * (params[:31] @ params[:31]) if calendar
         else 0.
     )
     return HawkesFit(

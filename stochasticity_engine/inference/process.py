@@ -10,6 +10,7 @@ from stochasticity_engine.inference.deterministic import (
 )
 from stochasticity_engine.inference.hawkes import HawkesFit, fit_hawkes
 from stochasticity_engine.inference.latent import LatentFit, fit_latent
+from stochasticity_engine.mechanisms.baseline_design import BaselineDesign, extended_baseline
 from stochasticity_engine.mechanisms.batch import (
     BatchFit,
     fit_batch_sizes,
@@ -45,6 +46,7 @@ class ProcessFit(NamedTuple):
     marks: dict[str, MarkDistribution]
     batch: BatchFit | None
     mark_log_likelihood: float
+    baseline_design: BaselineDesign | None = None
 
     @property
     def temporal_log_likelihood(self) -> float:
@@ -114,6 +116,12 @@ def fit_process(
             else 0.
         ),
     }
+    design = None
+
+    if extended_baseline(periodicity, trend, changepoints):
+        design = BaselineDesign.create(starts, ends, periodicity, trend, changepoints)
+        options["design"] = design
+
     arrival_mask = None
     batch_fit = None
     n_arrivals = len(timestamps)
@@ -122,9 +130,11 @@ def fit_process(
         arrival_mask, sizes = prepare_batches(timestamps, event_dimensions)
         batch_fit = fit_batch_sizes(
             sizes, event_dimensions[arrival_mask], n_dimensions,
+            specification=batch,
         )
         n_arrivals = len(sizes)
 
+    mean_sizes = None if batch_fit is None else batch_fit.mean_sizes
     cross_excitation = (
         excitation is not None
         and excitation.cross_excitation
@@ -145,6 +155,7 @@ def fit_process(
             excitation=excitation is not None,
             cross_excitation=cross_excitation,
             arrival_mask=arrival_mask,
+            batch_mean_sizes=mean_sizes,
             mark_regularization=latent.mark_regularization,
             mark_smoothing=mark_smoothing,
             maxiter=latent.maxiter,
@@ -167,6 +178,7 @@ def fit_process(
                 timestamps, event_dimensions, *exposure,
                 cross_excitation=cross_excitation,
                 arrival_mask=arrival_mask,
+                batch_mean_sizes=mean_sizes,
                 **options,
             )
 
@@ -189,5 +201,5 @@ def fit_process(
 
     return ProcessFit(
         dimensions, ends.max(), len(timestamps), n_arrivals,
-        temporal, marks, batch_fit, float(mark_ll),
+        temporal, marks, batch_fit, float(mark_ll), design,
     )
