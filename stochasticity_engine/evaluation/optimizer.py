@@ -12,15 +12,15 @@ import numpy as np
 import polars as pl
 
 from stochasticity_engine.core._types import RecordsInput
-from stochasticity_engine.evaluation.acquisition import next_candidate
-from stochasticity_engine.evaluation.metrics import Evaluation
-from stochasticity_engine.evaluation.validation import prepare_evaluation_data
-from stochasticity_engine.forecast.prediction import Timestamp
 from stochasticity_engine.core.errors import (
     ConvergenceError,
     ConvergenceWarning,
     NoValidModelError,
 )
+from stochasticity_engine.evaluation.acquisition import next_candidate
+from stochasticity_engine.evaluation.metrics import Evaluation
+from stochasticity_engine.evaluation.validation import prepare_evaluation_data
+from stochasticity_engine.forecast.prediction import Timestamp
 from stochasticity_engine.model import TemporalPointProcess
 from stochasticity_engine.specifications import Mechanism
 
@@ -366,6 +366,15 @@ class ModelOptimizer:
                 "periodicity": pl.String, "calendar_regularization": pl.Float64,
                 "calendar_components": pl.List(pl.String), "calendar_smoothing": pl.Float64,
                 "trend_regularization": pl.Float64,
+                **{
+                    name: dtype
+                    for name, dtype in (
+                        ("trend_degree", pl.Int64),
+                        ("trend_rate", pl.Float64),
+                        ("trend_tolerance", pl.Float64),
+                    )
+                    if any(name in row for row in rows)
+                },
                 "changepoints_effect": pl.String, "changepoints_regularization": pl.Float64,
                 "trend": pl.String, "excitation": pl.String, "latent": pl.String,
                 "latent_states": pl.Int64, "latent_modulates": pl.List(pl.String),

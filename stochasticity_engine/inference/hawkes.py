@@ -6,6 +6,7 @@ from typing import NamedTuple
 import numpy as np
 from scipy.optimize import OptimizeResult, minimize
 
+from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.inference.branching import (
     BRANCHING_LIMIT,
@@ -18,7 +19,6 @@ from stochasticity_engine.inference.branching import (
     spectral_radius_gradient as _spectral_radius_gradient,
 )
 from stochasticity_engine.inference.deterministic import prepare_baseline_integral
-from stochasticity_engine.core.errors import ConvergenceError
 from stochasticity_engine.mechanisms.baseline_design import BaselineDesign
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
 from stochasticity_engine.mechanisms.excitation import (

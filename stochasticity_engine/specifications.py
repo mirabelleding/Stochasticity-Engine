@@ -88,6 +88,61 @@ class CappedLinearTrend(LinearTrend):
         )
 
 
+@dataclass(frozen=True, kw_only=True)
+class _NonlinearTrend(LinearTrend):
+    tolerance: float = 1e-4
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+
+        if not isfinite(self.tolerance) or self.tolerance <= 0:
+            raise ValueError("Trend tolerance must be finite and positive.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class PolynomialTrend(_NonlinearTrend):
+    """Polynomial log intensity in normalized elapsed time."""
+
+    degree: int = 2
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+
+        if (
+            isinstance(self.degree, bool)
+            or not isinstance(self.degree, Integral)
+            or not 2 <= self.degree <= 5
+        ):
+            raise ValueError("Polynomial degree must be an integer from 2 to 5.")
+
+
+@dataclass(frozen=True, kw_only=True)
+class LogarithmicTrend(_NonlinearTrend):
+    """Log-intensity effect proportional to log(1 + rate * time)."""
+
+    rate: float = 1.
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _validate_trend_rate(self.rate)
+
+
+@dataclass(frozen=True, kw_only=True)
+class SaturatingTrend(_NonlinearTrend):
+    """Log-intensity effect proportional to 1 - exp(-rate * time)."""
+
+    rate: float = 3.
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _validate_trend_rate(self.rate)
+
+
+def _validate_trend_rate(rate: float) -> None:
+    if not isfinite(rate) or rate <= 0:
+        raise ValueError("Trend rate must be finite and positive.")
+
+
 @dataclass(frozen=True)
 class ExponentialKernel(Mechanism):
     cross_excitation: bool = False

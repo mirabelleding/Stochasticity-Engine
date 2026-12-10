@@ -6,8 +6,8 @@ from typing import NamedTuple
 import numpy as np
 from scipy.optimize import OptimizeResult, minimize
 
-from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.core.errors import ConvergenceError
+from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.inference.latent_parameters import prepare_latent_parameters
 from stochasticity_engine.mechanisms.baseline_design import BaselineDesign
 from stochasticity_engine.mechanisms.changepoints import changepoint_index
@@ -192,6 +192,11 @@ def prepare_latent(
 
     if design is not None:
         values, slopes = design.matrices(boundaries)
+        coverage = (
+            np.bincount(start_rows, minlength=len(boundaries))
+            - np.bincount(end_rows, minlength=len(boundaries))
+        )
+        exposed = np.cumsum(coverage)[:-1] > 0
 
     else:
         if calendar:
@@ -307,6 +312,8 @@ def prepare_latent(
         if design is not None:
             log_multiplier = values @ params
             slope = slopes[:-1] @ params
+            # No baseline hazard during unexposed gaps; avoid spurious trend propagation.
+            slope[~exposed] = 0.
 
         else:
             log_multiplier = np.zeros(len(boundaries))

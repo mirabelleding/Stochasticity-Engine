@@ -20,8 +20,11 @@ from stochasticity_engine.specifications import (
     ChangePoint,
     ExponentialKernel,
     LinearTrend,
+    LogarithmicTrend,
     MarkovChain,
     PiecewiseLinearTrend,
+    PolynomialTrend,
+    SaturatingTrend,
 )
 
 __all__ = [
@@ -36,12 +39,15 @@ __all__ = [
     "ExponentialKernel",
     "Forecast",
     "LinearTrend",
+    "LogarithmicTrend",
     "MarkovChain",
     "ModelOptimizer",
     "ModelSummary",
     "NoValidModelError",
     "PiecewiseLinearTrend",
+    "PolynomialTrend",
     "ProcessFit",
+    "SaturatingTrend",
     "TemporalPointProcess",
     "chronological_split",
 ]

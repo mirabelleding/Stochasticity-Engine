@@ -333,7 +333,11 @@ def predict_process(
         calendar=calendar, trend=trend,
     )
     times = future.timestamps[future.first:]
-    edges = future.boundaries[future.first:]
+    # Numerical integration knots must not introduce extra hourly output bins.
+    output_rows = times == times.astype("datetime64[h]")
+    output_rows[[0, -1]] = True
+    times = times[output_rows]
+    edges = future.boundaries[future.first:][output_rows]
     rng = np.random.default_rng(seed)
     counts = np.zeros(n_simulations, dtype=np.int64)
     hourly = np.zeros((n_simulations, len(times) - 1), dtype=np.int64)
@@ -376,7 +380,7 @@ def predict_process(
     )
     dimensions = np.asarray(fitted.dimensions, dtype=object)
     arrival_intensity = xr.DataArray(
-        expected_intensity(future), dims=("time", "dimension"),
+        expected_intensity(future)[output_rows], dims=("time", "dimension"),
         coords={"time": times, "dimension": dimensions},
         attrs={"units": "arrivals/hour"},
     )

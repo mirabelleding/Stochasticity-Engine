@@ -17,6 +17,7 @@ from stochasticity_engine.inference.latent import LatentFit
 from stochasticity_engine.inference.process import ProcessFit
 from stochasticity_engine.mechanisms.baseline_design import CALENDAR_SIZES
 from stochasticity_engine.mechanisms.latent_state import stationary_distribution
+from stochasticity_engine.mechanisms.trend import NonlinearTrend
 
 if TYPE_CHECKING:
     from plotly.graph_objects import Figure
@@ -334,6 +335,12 @@ def build_summary(
                 if group == "level change":
                     sections[name] = _effects(labels, coefficients, "changepoint")
 
+                elif group == "trend" and isinstance(design.trend, NonlinearTrend):
+                    sections[name] = {
+                        "parameter": labels,
+                        "scaled_coefficient": coefficients,
+                    }
+
                 else:
                     slopes = coefficients / design.scale
                     sections[name] = {
@@ -350,6 +357,23 @@ def build_summary(
             None if design.changepoints is None else design.changepoints.effect
         )
         sections["Model Statistics"]["trend_scale_hours"] = design.scale
+
+        if isinstance(design.trend, NonlinearTrend):
+            indices = [
+                i for i, (group, _) in enumerate(design.labels)
+                if group == "trend"
+            ]
+            statistics = sections["Model Statistics"]
+            statistics["trend_tolerance"] = design.trend.tolerance
+            statistics["trend_log_error_bound"] = (
+                design.trend.tolerance * np.abs(params[indices]).sum()
+            )
+
+            if hasattr(design.trend, "rate"):
+                statistics["trend_rate"] = design.trend.rate
+
+            else:
+                statistics["trend_degree"] = design.trend.degree
 
     else:
         cal, tr, cp = parameter_slices(calendar, trend, len(changepoints))

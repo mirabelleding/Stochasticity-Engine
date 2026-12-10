@@ -9,7 +9,13 @@ from scipy.sparse import csr_matrix, hstack
 from scipy.special import exprel
 
 from stochasticity_engine.mechanisms.periodicity import weekly_hour_index
-from stochasticity_engine.mechanisms.trend import elapsed_hours
+from stochasticity_engine.mechanisms.trend import (
+    NonlinearTrend,
+    elapsed_hours,
+    nonlinear_basis,
+    nonlinear_grid,
+    nonlinear_labels,
+)
 from stochasticity_engine.specifications import (
     Calendar,
     CappedLinearTrend,
@@ -18,13 +24,12 @@ from stochasticity_engine.specifications import (
     PiecewiseLinearTrend,
 )
 
-
 CALENDAR_SIZES = {"weekday": 7, "hour": 24, "weekhour": 168, "month": 12}
 
 
 @dataclass(frozen=True)
 class BaselineDesign:
-    """Training-anchored basis for piecewise log-linear intensity."""
+    """Training-anchored basis for piecewise log-linear integration."""
 
     origin: np.datetime64
     scale: float
@@ -93,7 +98,10 @@ class BaselineDesign:
         }
         labels = [(c, label) for c in self.components for label in groups[c]]
 
-        if self.trend is not None:
+        if isinstance(self.trend, NonlinearTrend):
+            labels.extend(("trend", label) for label in nonlinear_labels(self.trend))
+
+        elif self.trend is not None:
             label = (
                 f"slope until {self.trend.cap}"
                 if isinstance(self.trend, CappedLinearTrend)
@@ -140,6 +148,15 @@ class BaselineDesign:
             step = np.timedelta64(1, "M")
             edges.append(np.arange(start.astype("datetime64[M]") + step, end.astype("datetime64[M]") + step, step))
 
+        if isinstance(self.trend, NonlinearTrend):
+            edges.append(nonlinear_grid(
+                self.trend,
+                self.origin,
+                self.scale,
+                start,
+                end,
+            ))
+
         # Use the input/cut precision, never cast a sub-hour knot to hours.
         all_edges = np.concatenate(edges)
 
@@ -165,7 +182,17 @@ class BaselineDesign:
 
         time = elapsed_hours(timestamps, self.origin) / self.scale
 
-        if isinstance(self.trend, CappedLinearTrend):
+        if isinstance(self.trend, NonlinearTrend):
+            basis, derivatives = nonlinear_basis(
+                self.trend,
+                self.origin,
+                self.scale,
+                timestamps,
+            )
+            values.append(csr_matrix(basis))
+            slopes.append(csr_matrix(derivatives))
+
+        elif isinstance(self.trend, CappedLinearTrend):
             cap = float(elapsed_hours(self.trend.cap, self.origin)) / self.scale
             append(np.minimum(time, cap), (timestamps < self.trend.cap) / self.scale)
 

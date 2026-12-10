@@ -5,11 +5,16 @@ import pytest
 from scipy.integrate import quad
 from scipy.optimize import approx_fprime
 from scipy.special import exprel
-
 from stochasticity_engine.forecast.simulation import simulate_arrivals
-from stochasticity_engine.mechanisms.baseline_design import BaselineDesign, prepare_design_integral
+from stochasticity_engine.mechanisms.baseline_design import (
+    BaselineDesign,
+    prepare_design_integral,
+)
 from stochasticity_engine.mechanisms.latent_gradient import filter_gradient
-from stochasticity_engine.mechanisms.latent_state import filter_states, stationary_distribution
+from stochasticity_engine.mechanisms.latent_state import (
+    filter_states,
+    stationary_distribution,
+)
 from stochasticity_engine.specifications import (
     Calendar,
     CappedLinearTrend,

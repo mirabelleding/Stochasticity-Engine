@@ -7,10 +7,13 @@ import numpy as np
 from scipy.optimize import OptimizeResult, minimize
 from scipy.special import exprel, xlogy
 
-from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.core.errors import ConvergenceError
+from stochasticity_engine.core.parameters import parameter_slices
 from stochasticity_engine.mechanisms.baseline import fit_baseline
-from stochasticity_engine.mechanisms.baseline_design import BaselineDesign, prepare_design_integral
+from stochasticity_engine.mechanisms.baseline_design import (
+    BaselineDesign,
+    prepare_design_integral,
+)
 from stochasticity_engine.mechanisms.changepoints import (
     changepoint_index,
     split_exposure,

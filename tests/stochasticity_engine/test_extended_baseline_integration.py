@@ -4,7 +4,6 @@ import numpy as np
 import polars as pl
 import pytest
 from scipy.optimize import approx_fprime
-
 from stochasticity_engine import (
     BatchArrival,
     Calendar,
@@ -20,7 +19,10 @@ from stochasticity_engine.forecast.prediction import expected_intensity, prepare
 from stochasticity_engine.inference.hawkes import prepare_hawkes
 from stochasticity_engine.inference.latent import prepare_latent
 from stochasticity_engine.inference.process import fit_process
-from stochasticity_engine.mechanisms.baseline_design import BaselineDesign, prepare_design_integral
+from stochasticity_engine.mechanisms.baseline_design import (
+    BaselineDesign,
+    prepare_design_integral,
+)
 from stochasticity_engine.mechanisms.batch import prepare_batches
 
 ORIGIN = np.datetime64("2026-01-31T23:00", "us")

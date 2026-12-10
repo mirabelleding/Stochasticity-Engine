@@ -10,7 +10,10 @@ from stochasticity_engine.inference.deterministic import (
 )
 from stochasticity_engine.inference.hawkes import HawkesFit, fit_hawkes
 from stochasticity_engine.inference.latent import LatentFit, fit_latent
-from stochasticity_engine.mechanisms.baseline_design import BaselineDesign, extended_baseline
+from stochasticity_engine.mechanisms.baseline_design import (
+    BaselineDesign,
+    extended_baseline,
+)
 from stochasticity_engine.mechanisms.batch import (
     BatchFit,
     fit_batch_sizes,

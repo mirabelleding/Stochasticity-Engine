@@ -3,14 +3,17 @@ from itertools import product
 import numpy as np
 import pytest
 from scipy.stats import geom, poisson
-
 from stochasticity_engine.evaluation.likelihood import History, evaluate_history
 from stochasticity_engine.evaluation.metrics import parameter_count
 from stochasticity_engine.forecast.prediction import predict_process, prepare_future
 from stochasticity_engine.inference.branching import BRANCHING_LIMIT, spectral_radius
 from stochasticity_engine.inference.process import fit_process
 from stochasticity_engine.mechanisms.batch import fit_batch_sizes
-from stochasticity_engine.specifications import BatchArrival, ExponentialKernel, MarkovChain
+from stochasticity_engine.specifications import (
+    BatchArrival,
+    ExponentialKernel,
+    MarkovChain,
+)
 
 ORIGIN = np.datetime64("2026-01-05T00:00", "us")
 DISTRIBUTIONS = (
