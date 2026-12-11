@@ -1,0 +1,120 @@
+{# Presentation macros shared by the live notebook and static dashboard. #}
+{% macro stylesheet(css) %}
+    <style>{{ css | safe }}</style>
+{% endmacro %}
+
+{% macro configuration(entries) %}
+    <dl class="se-configuration">
+        {% for name, value in entries %}
+            <dt>{{ name }}</dt>
+            <dd>{{ value }}</dd>
+        {% endfor %}
+    </dl>
+{% endmacro %}
+
+{% macro progress_bar(percentage, color) %}
+    <div class="se-progress-track">
+        <div class="se-progress-fill"
+             style="width: {{ '%.2f' | format(percentage) }}%; background: {{ color }}">
+        </div>
+    </div>
+{% endmacro %}
+
+{% macro overview(data) %}
+    <div class="se-overview-heading">
+        <strong>{{ data.method }} Optimization</strong>
+        <span>{{ data.objective }} · {{ data.direction }}</span>
+    </div>
+    <div class="se-progress-heading">
+        <strong>{{ data.completed }}/{{ data.total }} trials finished</strong>
+        <span>{{ data.status }}</span>
+    </div>
+    {{ progress_bar(data.percentage, '#239b70') }}
+    <div class="se-metrics">
+        {% for label, value in data.metrics %}
+            <div>
+                <div class="se-metric-label">{{ label }}</div>
+                <div class="se-metric-value">{{ value }}</div>
+            </div>
+        {% endfor %}
+    </div>
+{% endmacro %}
+
+{% macro active_overview(data) %}
+    <div class="se-active-heading">
+        <strong>Trial {{ data.number }}/{{ data.total }} · {{ data.label }}</strong>
+        <span class="se-trial-clock{% if data.countdown %} se-countdown{% endif %}">
+            {{ data.clock }}
+        </span>
+    </div>
+    {% if data.percentage is not none %}
+        {{ progress_bar(data.percentage, data.color) }}
+    {% endif %}
+{% endmacro %}
+
+{% macro history_heading() %}
+    <div class="se-history-heading"><strong>Trial history</strong></div>
+{% endmacro %}
+
+{% macro history_columns(headings) %}
+    <div class="se-trial-line se-trial-head">
+        {% for name in headings %}
+            <span>{{ name }}</span>
+        {% endfor %}
+    </div>
+{% endmacro %}
+
+{% macro trial_cells(entry) %}
+    {% for value in entry["values"] %}
+        <span>{{ value }}</span>
+    {% endfor %}
+    <span class="se-status" style="color: {{ entry.color }}">
+        <span class="se-status-label">{{ entry.status }}</span>
+        <span class="se-best-label">Best</span>
+        {% if entry.expandable %}
+            <span class="se-chevron" aria-hidden="true"></span>
+        {% endif %}
+    </span>
+{% endmacro %}
+
+{% macro trial(entry) %}
+    {% set line = 'se-trial-line' ~ (' se-striped' if entry.striped else '') %}
+    {% if entry.expandable %}
+        <details data-trial="{{ entry.number }}">
+            <summary class="{{ line }}" aria-label="Trial {{ entry.number }} configuration">
+                {{ trial_cells(entry) }}
+            </summary>
+            <div class="se-config">
+                {{ configuration(entry.configuration) }}
+            </div>
+        </details>
+    {% else %}
+        <div class="{{ line }}">
+            {{ trial_cells(entry) }}
+        </div>
+    {% endif %}
+{% endmacro %}
+
+{% macro dashboard(data, active, headings, entries, css) %}
+    {{ stylesheet(css) }}
+    <div class="se-dashboard">
+        {{ overview(data) }}
+        {% if active is not none %}
+            <div class="se-active-section">
+                {{ active_overview(active) }}
+                {{ configuration(active.configuration) }}
+            </div>
+        {% endif %}
+        {% if entries %}
+            {{ history_heading() }}
+            <div class="se-history-scroll se-static-history">
+                {{ history_columns(headings) }}
+                {% for entry in entries %}
+                    <div{% if entry.best %} class="se-best"{% endif %}>
+                        {{ trial(entry) }}
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+    </div>
+{% endmacro %}

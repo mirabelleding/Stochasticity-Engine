@@ -4,7 +4,7 @@ SUPABASE_URL = ...
 SUPABASE_PUBLISHABLE_KEY = ...
 
 
-def connect(
+def connect_to_supabase(
     email: str,
     password: str,
     *,
