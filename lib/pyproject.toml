@@ -24,6 +24,7 @@ dependencies = [
     "pyarrow>=15.0,<27.0",
     "scipy>=1.13,<2",
     "xarray>=2025.6.1,<2027",
+    "ipywidgets>=8.1,<9",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,124 @@
+.cell-output-ipywidget-background:has(.se-dashboard) {
+    background: transparent !important;
+}
+
+.se-dashboard {
+    box-sizing: border-box;
+    font-family: system-ui, sans-serif;
+    color: var(
+        --vscode-editor-foreground,
+        var(--jp-ui-font-color1, inherit)
+    );
+    background: var(
+        --vscode-editor-background,
+        var(--jp-layout-color0, transparent)
+    );
+    max-width: 950px;
+    border: 1px solid rgba(128, 128, 128, .24);
+    border-radius: 12px;
+    padding: 16px;
+    line-height: 1.5;
+}
+
+.se-dashboard .widget-html,
+.se-dashboard .widget-html-content,
+.se-dashboard .widget-vbox {
+    color: inherit;
+    background: transparent;
+}
+
+.se-dashboard .widget-html-content {
+    margin: 0;
+    padding: 0;
+}
+
+.se-dashboard .se-history-heading {
+    border-top: 1px solid rgba(128, 128, 128, .24);
+    padding-top: 12px;
+    margin-top: 14px;
+}
+
+.se-dashboard .se-history-scroll {
+    max-height: 340px;
+    overflow: auto;
+}
+
+.se-dashboard .se-trial-line {
+    display: grid;
+    grid-template-columns: 13% 24% 19% 20% 24%;
+    align-items: center;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    border-bottom: 1px solid rgba(128, 128, 128, .15);
+    margin: 0;
+    padding: 0;
+    text-align: left;
+}
+
+.se-dashboard .se-trial-line > span {
+    min-width: 0;
+    padding: 6px 9px;
+}
+
+.se-dashboard .se-trial-head {
+    font-weight: 600;
+    background: rgba(128, 128, 128, .15);
+}
+
+.se-dashboard .se-striped {
+    background: rgba(128, 128, 128, .08);
+}
+
+.se-dashboard details {
+    margin: 0;
+    padding: 0;
+}
+
+.se-dashboard summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.se-dashboard summary::-webkit-details-marker {
+    display: none;
+}
+
+.se-dashboard .se-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.se-dashboard .se-chevron {
+    width: 6px;
+    height: 6px;
+    border-top: 1px solid currentColor;
+    border-right: 1px solid currentColor;
+    transform: rotate(45deg);
+    color: #929292;
+    flex: none;
+    margin-right: 4px;
+}
+
+.se-dashboard details[open] .se-chevron {
+    transform: rotate(135deg);
+}
+
+.se-dashboard .se-config {
+    padding: 4px 12px 12px;
+    background: rgba(128, 128, 128, .05);
+}
+
+.se-dashboard .se-best-label {
+    display: none;
+    font-weight: 600;
+}
+
+.se-dashboard .se-best .se-best-label {
+    display: inline;
+}
+
+.se-dashboard .se-best .se-status-label {
+    display: none;
+}

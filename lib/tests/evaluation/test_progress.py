@@ -108,32 +108,111 @@ def test_no_timeout_displays_elapsed():
     assert "trial timeout:" not in html
 
 
+def test_trial_configurations_in_static_dashboard():
+    @dataclass
+    class Trend:
+        label: str
+
+    records = history()
+    records.rows[0]["candidate_index"] = 0
+    records.rows[1]["candidate_index"] = 2
+    records.rows[2]["candidate_index"] = 1
+    candidates = [
+        {"trend": Trend("<first>")},
+        {"trend": Trend("<second>")},
+        {"trend": None},
+    ]
+    html = progress.render_dashboard(
+        records,
+        method="bayesian",
+        objective="bic",
+        direction=-1,
+        total=4,
+        candidates=candidates,
+    )
+    assert html.count('<details data-trial=') == 3
+    assert "<first>" not in html and "&lt;first&gt;" in html
+    assert "<second>" not in html and "&lt;second&gt;" in html
+    assert html.index('data-trial="1"') < html.index('data-trial="2"')
+    assert html.index('data-trial="2"') < html.index('data-trial="3"')
+    second = html.split('data-trial="2"', 1)[1].split('</details>', 1)[0]
+    third = html.split('data-trial="3"', 1)[1].split('</details>', 1)[0]
+    assert "&lt;first&gt;" in second
+    assert "&lt;second&gt;" in third
+    assert 'class="se-chevron"' in second
+    assert 'class="se-best"' in html
+
+
 def test_notebook_reuses_display(monkeypatch):
-    class Handle:
-        def __init__(self):
-            self.updates = []
-
-        def update(self, html):
-            self.updates.append(html)
-
-    handle = Handle()
     displayed = []
-
-    def display(html, *, display_id):
-        assert display_id
-        displayed.append(html)
-
-        return handle
-
-    monkeypatch.setattr(progress, "_notebook_display", lambda: (str, display))
+    monkeypatch.setattr(progress, "_notebook_display", lambda: displayed.append)
+    records = history()
     view = renderer()
-    with view.trial(4, {}, history(), perf_counter()):
-        view._publish(history(), heartbeat=True)
 
-    view.finish(history(), "Interrupted")
+    with view.trial(4, {}, records, perf_counter()):
+        dashboard = view._dashboard
+        previous = dashboard._history.children
+        view._publish(records, heartbeat=True)
+        assert dashboard._history.children == previous
+
+    view.finish(records, "Interrupted")
     assert len(displayed) == 1
-    assert len(handle.updates) == 2
-    assert "Interrupted" in handle.updates[-1]
+    assert displayed[0] is dashboard.widget
+    assert dashboard._history.children == previous
+    assert "Interrupted" in dashboard._overview.value
+
+
+def test_notebook_reveals_trials_without_changing_widget_children():
+    @dataclass
+    class Trend:
+        label: str
+
+    candidates = [{"trend": Trend("A")}, {"trend": Trend("B")}]
+    dashboard = progress._NotebookDashboard("bic", candidates, total=4)
+    children = dashboard._history.children
+    changes = []
+    dashboard._history.observe(changes.append, names="children")
+    assert len(children) == 5
+    assert dashboard._header.layout.display == "none"
+    assert dashboard._history.layout.display == "none"
+    assert all(slot.layout.display == "none" for slot in children[1:])
+    assert all(slot.value == "" for slot in children[1:])
+    records = history()
+    first, second = sorted(records.rows[:2], key=lambda row: row["trial"])
+    first["candidate_index"], second["candidate_index"] = 1, 0
+    dashboard.update("first", [first], first)
+    previous = dashboard._rows[1]
+    assert dashboard._history.children == children
+    assert previous is children[1]
+    assert previous.layout.display == ""
+    assert children[2].layout.display == "none"
+    assert dashboard._header.layout.display == ""
+    assert dashboard._history.layout.display == ""
+    html = previous.value
+    assert "label=B" in html
+    assert "se-best" in previous._dom_classes
+
+    dashboard.update("second", [first, second], second)
+    assert dashboard._rows[1] is previous
+    assert dashboard._history.children == children
+    assert dashboard._rows[2] is children[2]
+    assert children[2].layout.display == ""
+    assert children[3].layout.display == "none"
+    assert previous.value == html
+    assert "se-best" not in previous._dom_classes
+    assert "se-best" in dashboard._rows[2]._dom_classes
+    assert "label=A" in dashboard._rows[2].value
+    assert dashboard._overview.value == "second"
+
+    third = records.rows[2]
+    third["candidate_index"] = 0
+    dashboard.update("third", [first, second, third], second)
+    assert dashboard._history.children == children
+    assert children[3].layout.display == ""
+    assert "Timeout" in children[3].value
+    assert children[4].layout.display == "none"
+    assert previous.value == html
+    assert not changes
 
 
 def test_redirected_output_no_heartbeat(monkeypatch, capsys):

@@ -517,6 +517,7 @@ class ModelOptimizer:
             direction=self._direction,
             total=self._max_trials,
             status=status,
+            candidates=self._candidates,
         )
 
     def run(self) -> Self:
@@ -547,6 +548,7 @@ class ModelOptimizer:
             direction=self._direction,
             total=self._max_trials,
             timeout=self._trial_timeout,
+            candidates=self._candidates,
         )
         status = "Finished"
 

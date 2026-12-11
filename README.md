@@ -928,7 +928,7 @@ optimizer.model
 
 Results are maintained incrementally throughout execution. Failed and timed-out trials remain visible in the results.
 
-With `verbose=True`, notebook environments display a dynamically updated HTML dashboard containing overall search progress, the best observed objective, active mechanism configurations, trial execution budgets and trial history.
+With `verbose=True`, notebook environments display an interactive dashboard providing real-time optimization progress, the best observed objective, active mechanism configurations, execution times, estimated remaining duration and trial timeout countdowns. Individual entries in the trial history can be expanded to inspect their complete mechanism configurations throughout the optimization process.
 
 ## Documentation
 
