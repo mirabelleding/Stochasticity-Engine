@@ -68,6 +68,7 @@ def test_html_dashboard():
         trial_elapsed=3.,
         timeout=120.,
     )
+    assert type(html) is str
     assert html
     assert "&lt;script&gt;" in html and "<script>" not in html
 
@@ -213,6 +214,67 @@ def test_notebook_reveals_trials_without_changing_widget_children():
     assert children[4].layout.display == "none"
     assert previous.value == html
     assert not changes
+
+
+def test_notebook_keeps_active_panel_between_trials(monkeypatch):
+    displayed = []
+    monkeypatch.setattr(progress, "_notebook_display", lambda: displayed.append)
+    now = [100.]
+    monkeypatch.setattr(progress, "perf_counter", lambda: now[0])
+    view = renderer()
+    config = {"trend": "LinearTrend"}
+    first = history().rows[1]
+
+    with view.trial(1, config, None, now[0]):
+        dashboard = view._dashboard
+        configuration = dashboard._active_configuration.value
+        config_changes, layout_changes = [], []
+        dashboard._active_configuration.observe(
+            config_changes.append, names="value",
+        )
+        dashboard._active.layout.observe(
+            layout_changes.append, names="display",
+        )
+        now[0] += 2.
+        view._publish(None, heartbeat=True)
+        assert "1m 58s remaining" in dashboard._active_overview.value
+        assert dashboard._active_configuration.value == configuration
+
+    view.completed(Results([first]), first)
+    assert dashboard._active.layout.display == ""
+    assert "Trial 1/4 · Completed" in dashboard._active_overview.value
+    assert "3.0s elapsed" in dashboard._active_overview.value
+    assert dashboard._active_configuration.value == configuration
+    assert not config_changes
+    assert not layout_changes
+    assert dashboard._rows[1].layout.display == ""
+
+    with view.trial(2, {"trend": "Other"}, Results([first]), now[0]):
+        assert dashboard._active.layout.display == ""
+        assert "Trial 2/4 · Fitting" in dashboard._active_overview.value
+        assert "Other" in dashboard._active_configuration.value
+        assert len(config_changes) == 1
+        assert not layout_changes
+
+    assert len(displayed) == 1
+    view.finish(Results([first]), "Interrupted")
+    assert "Interrupted" in dashboard._overview.value
+
+
+def test_dashboard_escapes_overview_fields():
+    html = progress.render_dashboard(
+        None,
+        method="<img>",
+        objective="<script>",
+        direction=-1,
+        total=1,
+        status="<strong>",
+    )
+    assert "&lt;Img&gt;" in html
+    assert "&lt;Script&gt;" in html
+    assert "&lt;strong&gt;" in html
+    assert "<Img>" not in html
+    assert "<Script>" not in html
 
 
 def test_redirected_output_no_heartbeat(monkeypatch, capsys):

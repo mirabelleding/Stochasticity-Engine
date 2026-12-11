@@ -122,3 +122,94 @@
 .se-dashboard .se-best .se-status-label {
     display: none;
 }
+
+.se-dashboard .se-overview-heading,
+.se-dashboard .se-active-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+}
+
+.se-dashboard .se-overview-heading strong {
+    font-size: 18px;
+}
+
+.se-dashboard .se-overview-heading > span {
+    opacity: .7;
+    font-size: 12px;
+}
+
+.se-dashboard .se-progress-heading {
+    display: flex;
+    justify-content: space-between;
+    margin: 12px 0 6px;
+}
+
+.se-dashboard .se-progress-track {
+    height: 7px;
+    background: rgba(128, 128, 128, .20);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.se-dashboard .se-progress-fill {
+    height: 100%;
+    border-radius: 6px;
+}
+
+.se-dashboard .se-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.se-dashboard .se-metric-label {
+    opacity: .65;
+    font-size: 12px;
+}
+
+.se-dashboard .se-metric-value {
+    font-size: 19px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.se-dashboard .se-active-section {
+    border-top: 1px solid rgba(128, 128, 128, .24);
+    padding-top: 12px;
+    margin-top: 14px;
+}
+
+.se-dashboard .se-trial-clock {
+    font-variant-numeric: tabular-nums;
+}
+
+.se-dashboard .se-countdown {
+    opacity: .65;
+    font-size: 12px;
+    font-style: italic;
+    text-align: right;
+}
+
+.se-dashboard .se-configuration {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 14px;
+    font-size: 12px;
+    margin-bottom: 0;
+}
+
+.se-dashboard .se-configuration dt {
+    opacity: .65;
+}
+
+.se-dashboard .se-configuration dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.se-dashboard .se-static-history {
+    margin-top: 6px;
+}

@@ -6,7 +6,6 @@ import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import fields, is_dataclass
-from html import escape
 from importlib.resources import files
 from math import isfinite
 from shutil import get_terminal_size
@@ -16,11 +15,26 @@ from typing import Any, TypeAlias
 
 import polars as pl
 from ipywidgets import HTML, Layout, VBox
+from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from stochasticity_engine.core._types import TrialRow
 
 NotebookDisplay: TypeAlias = Callable[..., Any]
 Candidates: TypeAlias = Sequence[Mapping[str, object]]
+
+_DASHBOARD = Environment(
+    loader=PackageLoader(__package__, ""),
+    autoescape=True,
+    undefined=StrictUndefined,
+    trim_blocks=True,
+    lstrip_blocks=True,
+).get_template("dashboard.html.j2").module
+
+_STYLESHEET = (
+    files(__package__)
+    .joinpath("dashboard.css")
+    .read_text(encoding="utf-8")
+)
 
 
 def _duration(seconds: float | None) -> str:
@@ -102,33 +116,7 @@ def _configuration(
     return entries
 
 
-def _bar(fraction: float, color: str) -> str:
-    percentage = 100 * min(1., max(0., fraction))
-
-    return (
-        '<div style="height:7px;background:rgba(128,128,128,.20);'
-        'border-radius:6px;overflow:hidden">'
-        f'<div style="width:{percentage:.2f}%;height:100%;background:{color};'
-        'border-radius:6px"></div></div>'
-    )
-
-
-def _configuration_html(config: Mapping[str, object] | None) -> str:
-    entries = "".join(
-        f'<dt style="opacity:.65">{escape(name)}</dt>'
-        '<dd style="margin:0;overflow-wrap:anywhere">'
-        f'{escape(value)}</dd>'
-        for name, value in _configuration(config)
-    )
-
-    return (
-        '<dl style="display:grid;grid-template-columns:max-content 1fr;'
-        'gap:4px 14px;font-size:12px;margin-bottom:0">'
-        f'{entries}</dl>'
-    )
-
-
-def _dashboard_overview(
+def _overview_data(
     rows: Sequence[TrialRow],
     best: TrialRow | None,
     *,
@@ -138,154 +126,104 @@ def _dashboard_overview(
     total: int,
     elapsed: float | None = None,
     status: str = "Ready",
-    trial: int | None = None,
-    config: Mapping[str, object] | None = None,
     trial_elapsed: float | None = None,
-    timeout: float | None = None,
-) -> str:
+) -> dict[str, Any]:
     completed = len(rows)
     trial_time = sum(row.get("trial_seconds") or 0. for row in rows)
     average = trial_time / completed if completed else None
     remaining = (
         None
-        if average is None
+        if average is None or status != "Running"
         else max(0., (total - completed) * average - (trial_elapsed or 0.))
     )
-
-    if status != "Running":
-        remaining = None
-
-    objective_label = escape(objective.replace("_", " ").title())
+    objective_label = objective.replace("_", " ").title()
     best_score = _score(None if best is None else best[objective])
 
-    direction_label = "Maximize" if direction > 0 else "Minimize"
-    border = "1px solid rgba(128,128,128,.24)"
-    section = f"border-top:{border};padding-top:12px;margin-top:14px"
-    metrics = (
-        (f"Best {objective_label}", best_score),
-        (
-            "Elapsed" if elapsed is not None else "Total trial time",
-            _duration(elapsed if elapsed is not None else trial_time),
+    return {
+        "method": method.title(),
+        "objective": objective_label,
+        "direction": "Maximize" if direction > 0 else "Minimize",
+        "completed": completed,
+        "total": total,
+        "status": status,
+        "percentage": 100 * min(1., max(0., completed / max(1, total))),
+        "metrics": (
+            (f"Best {objective_label}", best_score),
+            (
+                "Elapsed" if elapsed is not None else "Total trial time",
+                _duration(elapsed if elapsed is not None else trial_time),
+            ),
+            ("Avg. trial", _duration(average)),
+            ("Est. remaining", _duration(remaining)),
         ),
-        ("Avg. trial", _duration(average)),
-        ("Est. remaining", _duration(remaining)),
-    )
-    metrics_html = "".join(
-        f'<div><div style="opacity:.65;font-size:12px">{label}</div>'
-        '<div style="font-size:19px;font-weight:600;'
-        f'font-variant-numeric:tabular-nums">{escape(value)}</div></div>'
-        for label, value in metrics
-    )
-    html = [
-        (
-            '<div style="display:flex;justify-content:space-between;'
-            'align-items:center;gap:12px">'
-        ),
-        (
-            '<strong style="font-size:18px">'
-            f'{escape(method.title())} Optimization</strong>'
-        ),
-        (
-            '<span style="opacity:.7;font-size:12px">'
-            f'{objective_label} · {direction_label}</span></div>'
-        ),
-        (
-            '<div style="display:flex;justify-content:space-between;'
-            'margin:12px 0 6px">'
-        ),
-        (
-            f'<strong>{completed}/{total} trials finished</strong>'
-            f'<span>{escape(status)}</span></div>'
-        ),
-        _bar(completed / max(1, total), "#239b70"),
-        (
-            '<div style="display:grid;'
-            'grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;'
-            f'margin-top:14px">{metrics_html}</div>'
-        ),
-    ]
+    }
 
-    if trial is not None:
-        trial_label = (
-            "Fitting / evaluating"
-            if status == "Running"
-            else escape(status)
-        )
-        html.append(
-            f'<div style="{section}"><div style="display:flex;'
-            'justify-content:space-between;align-items:center;gap:12px">'
-            f'<strong>Trial {trial}/{total} · {trial_label}</strong>'
+
+def _active_data(
+    trial: int | None,
+    total: int,
+    *,
+    config: Mapping[str, object] | None = None,
+    status: str = "Running",
+    trial_elapsed: float | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any] | None:
+    if trial is None:
+        return None
+
+    running = status == "Running"
+    label = "Fitting / evaluating" if running else status
+    clock = f"{_duration(trial_elapsed)} elapsed"
+    percentage, color = None, None
+
+    if timeout is not None:
+        fraction = min(1., max(0., (trial_elapsed or 0.) / timeout))
+        percentage = 100 * fraction
+        color = (
+            "#239b70"
+            if fraction < .5
+            else "#c48725"
+            if fraction < .85
+            else "#d65b60"
         )
 
-        if timeout is None:
-            html.append(
-                '<span style="font-variant-numeric:tabular-nums">'
-                f'{_duration(trial_elapsed)} elapsed</span></div>'
-            )
+        if running:
+            remaining = _duration(max(0., timeout - (trial_elapsed or 0.)))
+            clock = f"trial timeout: {remaining} remaining"
 
-        else:
-            elapsed_fraction = min(1., max(0., (trial_elapsed or 0.) / timeout))
-            remaining_timeout = max(0., timeout - (trial_elapsed or 0.))
-            color = (
-                "#239b70"
-                if elapsed_fraction < .5
-                else "#c48725"
-                if elapsed_fraction < .85
-                else "#d65b60"
-            )
-            html.append(
-                '<span style="opacity:.65;font-size:12px;font-style:italic;'
-                'text-align:right;font-variant-numeric:tabular-nums">'
-                f'trial timeout: {_duration(remaining_timeout)} '
-                'remaining</span></div>'
-            )
-            html.append(_bar(elapsed_fraction, color))
-
-        html.append(_configuration_html(config) + '</div>')
-
-    return ''.join(html)
+    return {
+        "number": trial,
+        "total": total,
+        "label": label,
+        "clock": clock,
+        "percentage": percentage,
+        "color": color,
+        "countdown": running and timeout is not None,
+        "configuration": _configuration(config),
+    }
 
 
-_DASHBOARD_STYLE = (
-    "<style>"
-    + files(__package__)
-    .joinpath("dashboard.css")
-    .read_text(encoding="utf-8")
-    + "</style>"
-)
-
-
-def _history_columns(objective: str) -> str:
-    headings = (
+def _history_headings(objective: str) -> tuple[str, ...]:
+    return (
         "Trial", objective.replace("_", " ").title(),
         "Fit time", "Duration", "Status",
     )
-    cells = ''.join(f'<span>{escape(name)}</span>' for name in headings)
-
-    return f'<div class="se-trial-line se-trial-head">{cells}</div>'
 
 
-def _trial_markup(
+def _trial_data(
     row: TrialRow,
     objective: str,
     candidates: Candidates | None,
     *,
     striped: bool,
-) -> str:
+    best: bool = False,
+) -> dict[str, Any]:
     state = row["status"]
     colors = {
         "completed": "#239b70",
         "timeout": "#c48725",
         "failed": "#d65b60",
     }
-    color = colors.get(state, "inherit")
-    values = (
-        row["trial"],
-        _score(row.get(objective)),
-        _duration(row.get("fit_seconds")),
-        _duration(row.get("trial_seconds")),
-    )
-    cells = ''.join(f'<span>{escape(str(value))}</span>' for value in values)
     index = row.get("candidate_index")
     config = (
         candidates[index]
@@ -296,31 +234,22 @@ def _trial_markup(
         )
         else None
     )
-    chevron = (
-        '<span class="se-chevron" aria-hidden="true"></span>'
-        if config is not None
-        else ""
-    )
-    status = (
-        f'<span class="se-status" style="color:{color}">'
-        f'<span class="se-status-label">{escape(state.title())}</span>'
-        f'<span class="se-best-label">Best</span>{chevron}</span>'
-    )
-    stripe = " se-striped" if striped else ""
-    line = f'class="se-trial-line{stripe}"'
 
-    if config is None:
-        return f'<div {line}>{cells}{status}</div>'
-
-    number = escape(str(row["trial"]))
-
-    return (
-        f'<details data-trial="{number}">'
-        f'<summary {line} aria-label="Trial {number} configuration">'
-        f'{cells}{status}</summary>'
-        f'<div class="se-config">{_configuration_html(config)}</div>'
-        '</details>'
-    )
+    return {
+        "number": row["trial"],
+        "values": (
+            row["trial"],
+            _score(row.get(objective)),
+            _duration(row.get("fit_seconds")),
+            _duration(row.get("trial_seconds")),
+        ),
+        "status": state.title(),
+        "color": colors.get(state, "inherit"),
+        "striped": striped,
+        "best": best,
+        "expandable": config is not None,
+        "configuration": _configuration(config),
+    }
 
 
 def render_dashboard(
@@ -340,7 +269,7 @@ def render_dashboard(
 ) -> str:
     """Render a standalone dashboard with expandable trial configurations."""
     rows, best = _history(results, objective, direction)
-    overview = _dashboard_overview(
+    overview = _overview_data(
         rows, best,
         method=method,
         objective=objective,
@@ -348,34 +277,27 @@ def render_dashboard(
         total=total,
         elapsed=elapsed,
         status=status,
-        trial=trial,
+        trial_elapsed=trial_elapsed,
+    )
+    active = _active_data(
+        trial, total,
         config=config,
+        status=status,
         trial_elapsed=trial_elapsed,
         timeout=timeout,
     )
-    html = [_DASHBOARD_STYLE, '<div class="se-dashboard">', overview]
+    entries = [
+        _trial_data(
+            row, objective, candidates,
+            striped=bool(i % 2),
+            best=best is not None and row["trial"] == best["trial"],
+        )
+        for i, row in enumerate(rows)
+    ]
 
-    if rows:
-        html.extend((
-            '<div class="se-history-heading"><strong>Trial history</strong></div>',
-            '<div class="se-history-scroll" style="margin-top:6px">',
-            _history_columns(objective),
-        ))
-
-        for i, row in enumerate(rows):
-            winner = best is not None and row["trial"] == best["trial"]
-            cls = ' class="se-best"' if winner else ""
-            markup = _trial_markup(
-                row, objective, candidates,
-                striped=bool(i % 2),
-            )
-            html.append(f'<div{cls}>{markup}</div>')
-
-        html.append('</div>')
-
-    html.append('</div>')
-
-    return ''.join(html)
+    return str(_DASHBOARD.dashboard(
+        overview, active, _history_headings(objective), entries, _STYLESHEET,
+    ))
 
 
 class _NotebookDashboard:
@@ -391,15 +313,23 @@ class _NotebookDashboard:
         self._objective = objective
         self._candidates = candidates
         self._overview = HTML(layout=Layout(width="100%", margin="0"))
+        self._active_overview = HTML(
+            layout=Layout(width="100%", margin="0"),
+        )
+        self._active_configuration = HTML(
+            layout=Layout(width="100%", margin="0"),
+        )
+        self._active = VBox(
+            (self._active_overview, self._active_configuration),
+            layout=Layout(width="100%", display="none"),
+        )
+        self._active.add_class("se-active-section")
         self._header = HTML(
-            value=(
-                '<div class="se-history-heading">'
-                '<strong>Trial history</strong></div>'
-            ),
+            value=_DASHBOARD.history_heading(),
             layout=Layout(width="100%", margin="0", display="none"),
         )
         columns = HTML(
-            value=_history_columns(objective),
+            value=_DASHBOARD.history_columns(_history_headings(objective)),
             layout=Layout(width="100%", margin="0", flex="0 0 auto"),
         )
         # Mount every trial slot once to avoid rebuilding the widget view.
@@ -429,11 +359,14 @@ class _NotebookDashboard:
         self._best: int | None = None
         # Keep styles in an independent, always-mounted widget.
         self._style = HTML(
-            value=_DASHBOARD_STYLE,
+            value=_DASHBOARD.stylesheet(_STYLESHEET),
             layout=Layout(height="0", min_height="0", margin="0"),
         )
         self.widget = VBox(
-            (self._style, self._overview, self._header, self._history),
+            (
+                self._style, self._overview, self._active,
+                self._header, self._history,
+            ),
             layout=Layout(width="100%", max_width="950px", margin="0"),
         )
         self.widget.add_class("se-dashboard")
@@ -443,24 +376,44 @@ class _NotebookDashboard:
         overview: str,
         rows: Sequence[TrialRow],
         best: TrialRow | None,
+        *,
+        active: Mapping[str, Any] | None = None,
     ) -> None:
-        self._overview.value = overview
+        if self._overview.value != overview:
+            self._overview.value = overview
+
+        if active is None:
+            if self._active.layout.display != "none":
+                self._active.layout.display = "none"
+
+        else:
+            timer = _DASHBOARD.active_overview(active)
+            configuration = _DASHBOARD.configuration(active["configuration"])
+
+            if self._active_overview.value != timer:
+                self._active_overview.value = timer
+
+            if self._active_configuration.value != configuration:
+                self._active_configuration.value = configuration
+
+            if self._active.layout.display == "none":
+                self._active.layout.display = ""
+
+        added = []
 
         for row in rows:
             number = row["trial"]
 
             if number not in self._rows:
                 widget = self._slots[number - 1]
-                widget.value = _trial_markup(
-                    row, self._objective, self._candidates,
-                    striped=bool((number - 1) % 2),
+                widget.value = _DASHBOARD.trial(
+                    _trial_data(
+                        row, self._objective, self._candidates,
+                        striped=bool((number - 1) % 2),
+                    ),
                 )
-                widget.layout.display = ""
                 self._rows[number] = widget
-
-        if rows and self._history.layout.display == "none":
-            self._header.layout.display = ""
-            self._history.layout.display = ""
+                added.append(widget)
 
         winner = None if best is None else best["trial"]
 
@@ -472,6 +425,14 @@ class _NotebookDashboard:
                 self._rows[winner].add_class("se-best")
 
             self._best = winner
+
+        # Populate and highlight hidden rows before revealing them.
+        for widget in added:
+            widget.layout.display = ""
+
+        if rows and self._history.layout.display == "none":
+            self._header.layout.display = ""
+            self._history.layout.display = ""
 
 
 def _notebook_display() -> NotebookDisplay | None:
@@ -530,12 +491,16 @@ class OptimizationProgress:
 
         now = perf_counter()
         trial, config, start = self._current or (None, None, None)
+
+        if row is not None and self._notebook is None:
+            trial, config, start = None, None, None
+
         trial_elapsed = None if start is None else now - start
 
         rows, best = _history(results, self.objective, self.direction)
 
         if self._notebook is not None:
-            overview = _dashboard_overview(
+            overview = _DASHBOARD.overview(_overview_data(
                 rows, best,
                 method=self.method,
                 objective=self.objective,
@@ -543,9 +508,17 @@ class OptimizationProgress:
                 total=self.total,
                 elapsed=now - self.started,
                 status=status,
-                trial=trial,
+                trial_elapsed=trial_elapsed if row is None else None,
+            ))
+            active = _active_data(
+                trial, self.total,
                 config=config,
-                trial_elapsed=trial_elapsed,
+                status=status if row is None else row["status"].title(),
+                trial_elapsed=(
+                    trial_elapsed
+                    if row is None
+                    else row.get("trial_seconds", trial_elapsed)
+                ),
                 timeout=self.timeout,
             )
 
@@ -554,11 +527,11 @@ class OptimizationProgress:
                     self.objective, self._candidates,
                     total=self.total,
                 )
-                self._dashboard.update(overview, rows, best)
+                self._dashboard.update(overview, rows, best, active=active)
                 self._notebook(self._dashboard.widget)
 
             else:
-                self._dashboard.update(overview, rows, best)
+                self._dashboard.update(overview, rows, best, active=active)
 
             return
 
@@ -654,8 +627,12 @@ class OptimizationProgress:
         results: pl.DataFrame | None,
         row: TrialRow,
     ) -> None:
-        self._current = None
-        self._publish(results, row=row)
+        # Retain the finished trial panel until its successor starts.
+        try:
+            self._publish(results, row=row)
+
+        finally:
+            self._current = None
 
     def finish(
         self,
