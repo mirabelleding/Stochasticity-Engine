@@ -37,15 +37,15 @@ jobs:
           version: '3.2.0'
 
       - name: Install dependencies
-        run: |
-          uv pip install --system ./lib
-          uv pip install --system pytest supabase "psycopg[binary]"
+        working-directory: backend
+        run: uv sync
 
       - name: Start db
         run: bash backend/tests/scripts/db.sh
 
       - name: Run tests
-        run: uv run pytest backend/tests --reset-local-db -v
+        working-directory: backend
+        run: uv run --no-sync pytest -v
 
       - name: Stop db
         if: always()
