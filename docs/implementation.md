@@ -12,6 +12,67 @@ The modelling framework remains independent of application infrastructure and th
 
 ## 1. Mechanism Composition
 
+### Computational Architecture
+
+The public modelling interface combines prepared observations with mechanism specifications. The selected numerical inference procedure produces a common fitted representation, which supports subsequent statistical evaluation, probabilistic forecasting, stochastic simulation and model summarization.
+
+```mermaid
+flowchart TD
+    subgraph Input["Model Specification"]
+        A["Occurrence Records"]
+        B["Exposure Intervals"]
+        C["Mechanism Specifications"]
+    end
+
+    A --> D["TemporalPointProcess"]
+    B --> D
+    C --> D
+
+    D --> E["Observation Preparation"]
+    D --> F["Mechanism Composition"]
+
+    E --> G["fit_process"]
+    F --> G
+
+    subgraph Inference["Numerical Inference"]
+        H["Deterministic"]
+        I["Hawkes"]
+        J["Latent-State"]
+    end
+
+    G -->|Selected procedure| H
+    G -->|Selected procedure| I
+    G -->|Selected procedure| J
+
+    H --> K["ProcessFit"]
+    I --> K
+    J --> K
+
+    subgraph Operations["Post-Estimation Operations"]
+        L["Statistical Evaluation"]
+        M["Probabilistic Forecasting"]
+        N["Stochastic Simulation"]
+        O["Model Summarization"]
+    end
+
+    K --> L
+    K --> M
+    K --> N
+    K --> O
+    E -.->|Historical observations| L
+    E -.->|Original column mapping| N
+
+    L --> P["Evaluation"]
+    M --> Q["Forecast"]
+    N --> R["Polars DataFrame"]
+    O --> S["ModelSummary"]
+
+    classDef fitted fill:#ede0f5,stroke:#9362b5,color:#43265c
+    class K fitted
+```
+
+The diagram represents the principal computational dependencies rather than an exhaustive function-call graph. The inference selection is described below.
+
 ### Mechanism Specifications
 
 Individual mechanisms are represented through immutable dataclass specifications containing structural choices, regularization parameters and numerical hyperparameters.
@@ -208,6 +269,51 @@ The design vector $\mathbf{x}(t)$ may incorporate calendar indicators, normalize
 The same fitted representation is reused throughout estimation, evaluation and forecasting.
 
 Common configurations involving weekday–hour periodicity, unregularized linear trends and simple level changepoints retain specialized computational procedures. More general configurations utilize `BaselineDesign`, which provides a common representation for deterministic mechanisms with increasingly varied functional forms.
+
+The baseline representation separates deterministic mechanism specifications from their numerical evaluation. Specialized computational paths are retained for simpler configurations, while the extended representation provides sparse basis matrices, temporal segmentation and a common regularization structure.
+
+```mermaid
+flowchart TD
+    subgraph Mechanisms["Deterministic Mechanisms"]
+        A["Calendar Periodicity"]
+        B["Temporal Trend"]
+        C["Structural Changepoints"]
+    end
+
+    A --> D{"Extended baseline required?"}
+    B --> D
+    C --> D
+
+    D -->|No| E["Specialized Baseline Procedures"]
+    D -->|Yes| F["BaselineDesign"]
+
+    subgraph Representation["Extended Numerical Representation"]
+        G["Sparse Basis Matrices"]
+        H["Temporal Segmentation"]
+        I["Regularization Precision"]
+    end
+
+    F --> G
+    F --> H
+    F --> I
+
+    E --> J["Baseline Evaluation and Integration"]
+    G --> J
+    H --> J
+
+    J --> K["Deterministic Inference"]
+    J --> L["Hawkes Inference"]
+    J --> M["Latent-State Inference"]
+
+    I -.->|Penalty and gradient| K
+    I -.->|Penalty and gradient| L
+    I -.->|Penalty and gradient| M
+
+    classDef shared fill:#ede0f5,stroke:#9362b5,color:#43265c
+    class F,J shared
+```
+
+These numerical representations are selected independently of the temporal inference family, allowing the corresponding computational procedures to be reused across model configurations.
 
 ### Sparse Basis Representation
 
@@ -1165,6 +1271,54 @@ Random search permits exploration of larger configuration spaces without evaluat
 
 Bayesian search incorporates information from previously evaluated configurations to guide subsequent candidate selection.
 
+### Configuration Search Architecture
+
+Candidate selection is separated from numerical estimation and objective-aware evaluation. Each completed or failed trial contributes to the incremental result history, while only valid fitted models with finite objective values are eligible for selection. Bayesian acquisition additionally uses the history of finite observed utilities to guide subsequent candidate selection.
+
+```mermaid
+flowchart TD
+    A["Search Space or Explicit Configurations"]
+    A --> B["Candidate Configurations"]
+    B --> C{"Search Strategy"}
+
+    C --> D["Grid"]
+    C --> E["Random"]
+    C --> F["Bayesian Acquisition"]
+
+    D --> G["Selected Configuration"]
+    E --> G
+    F --> G
+
+    G --> H["Trial Execution"]
+    H --> I["TemporalPointProcess.fit"]
+    I --> J{"Estimation Successful?"}
+
+    J -->|Yes| K["In-Sample Evaluation"]
+    J -->|Convergence failure| L["Failure Diagnostics"]
+    H -.->|Trial timeout| L
+
+    K --> M{"Predictive Objective?"}
+    M -->|Yes| N["Out-of-Sample Evaluation"]
+    M -->|No| O["Statistical Objective"]
+    N --> O
+
+    O --> P["Incremental Trial Results"]
+    L --> P
+    O -->|Finite utility improves incumbent| Q["Best Valid Fitted Model"]
+
+    P --> R{"Trial Budget Remaining?"}
+    R -->|Yes| C
+    R -->|No| S["Optimization Results"]
+
+    P -.->|Finite observed utilities| F
+    Q --> S
+
+    classDef output fill:#ede0f5,stroke:#9362b5,color:#43265c
+    class P,Q,S output
+```
+
+Trial execution is sequential; optional subprocess isolation enforces individual trial timeouts. Unexpected errors propagate rather than being treated as ordinary convergence failures. If no valid model is obtained, the search raises an error while retaining the trial results.
+
 ### Categorical Gaussian Process
 
 The Bayesian search represents each candidate configuration through its categorical mechanism indices.
@@ -1334,6 +1488,70 @@ Consequently,
 P_s(t)=1,
 \qquad t\geq t_{\mathrm{end}}.
 ```
+
+### Forecasting Architecture
+
+Forecast computation separates the estimation of probability distributions through stochastic simulation from the deterministic propagation of expected intensities. Both pathways are initialized from the same fitted process representation.
+
+```mermaid
+flowchart TD
+    A["ProcessFit"] --> B["prepare_future"]
+
+    subgraph State["Future Process Representation"]
+        C["Fitted Baseline"]
+        D["Terminal Excitation"]
+        E["Filtered Latent-State Probabilities"]
+        F["Mark and Batch Distributions"]
+    end
+
+    B --> C
+    B --> D
+    B --> E
+    B --> F
+
+    State --> G["Monte Carlo Simulation"]
+    State --> H["Deterministic Expectation Propagation"]
+
+    subgraph Simulation["Stochastic Computation"]
+        I["Joint Arrival and State Simulation"]
+        J["Occurrence Count Aggregation"]
+        K["First-Arrival Statistics"]
+    end
+
+    G --> I
+    I --> J
+    I --> K
+
+    J --> L["Count PMF"]
+    J --> M["Hourly PMF"]
+    K --> N["Next-Arrival CDF"]
+    K --> O["Predictive Mark Distribution"]
+    F -.->|Fitted categorical probabilities| O
+
+    subgraph Expectation["Deterministic Computation"]
+        P["Latent-State Probability Evolution"]
+        Q["Expected Excitation Propagation"]
+        P --> Q
+    end
+
+    H --> P
+    P --> R["Expected Arrival Intensity"]
+    Q --> R
+    R --> S["Expected Occurrence Intensity"]
+    F -.->|Expected batch sizes| S
+
+    L --> T["Forecast"]
+    M --> T
+    N --> T
+    O --> T
+    R --> T
+    S --> T
+
+    classDef output fill:#ede0f5,stroke:#9362b5,color:#43265c
+    class T output
+```
+
+Predictive mark distributions combine simulated first-arrival frequencies with fitted categorical probabilities. Expected arrival and occurrence intensities do not depend on the Monte Carlo sample size. The respective numerical procedures are described below.
 
 ### Joint Simulation
 
