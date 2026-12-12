@@ -34,6 +34,7 @@ plot = [
 ]
 dev = [
     "pytest>=8",
+    "pytest-cov>=6",
 ]
 
 [project.urls]
@@ -66,9 +67,11 @@ source = ["stochasticity_engine"]
 branch = true
 
 [tool.coverage.report]
+fail_under = 95
 show_missing = true
 skip_covered = true
 precision = 2
+
 # Numba-compiled kernels are tested but excluded from coverage reports
 # due to coverage.py cannot reliably measure native machine code execution.
 exclude_also = [

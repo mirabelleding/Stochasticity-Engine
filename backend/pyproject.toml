@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "Stochasticity-Backend"
+version = "0.1.0"
+description = "Database interfaces and application services for Stochasticity Engine."
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+
+authors = [
+    { name = "MI77-LAB" }
+]
+
+dependencies = [
+    "Stochasticity-Engine>=0.1.0,<0.2",
+    "supabase>=2,<3",
+    "polars>=1,<3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "psycopg[binary]>=3,<4",
+]
+
+[project.urls]
+Repository = "https://github.com/mirabelleding/Stochasticity-Engine"
+
+[tool.uv.sources]
+Stochasticity-Engine = { path = "../lib", editable = true }
+
+[tool.setuptools]
+package-dir = { backend = "." }
+packages = [
+    "backend",
+    "backend.database",
+    "backend.app",
+    "backend.domain",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers"]
+
+# Suppress upstream Supabase deprecation warnings caused by its internal use
+# of deprecated PostgREST client parameters.
+filterwarnings = [
+    "ignore:The 'timeout' parameter is deprecated:DeprecationWarning:supabase",
+    "ignore:The 'verify' parameter is deprecated:DeprecationWarning:supabase",
+]

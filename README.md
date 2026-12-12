@@ -1,5 +1,12 @@
 # Stochasticity-Engine
 
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/downloads/)
+[![License: BSD-3-Clause](https://img.shields.io/badge/license-BSD--3--Clause-green.svg)](LICENSE)
+
+[![Library Tests](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/lib-tests.yml/badge.svg?branch=main)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/lib-tests.yml)
+[![Backend Tests](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/backend-tests.yml/badge.svg?branch=main)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/backend-tests.yml)
+[![Coverage Target](https://img.shields.io/badge/coverage-%E2%89%A595%25-green)](lib/pyproject.toml)
+
 A computational framework for the modelling and investigation of stochastic phenomena, encompassing a composable modelling engine, analytical tools and empirical studies.
 
 *Currently supporting temporal point processes.*
@@ -936,13 +943,9 @@ With `verbose=True`, notebook environments display an interactive dashboard prov
 
 [**Computational Implementation**](docs/implementation.md) — Mechanism composition, numerical inference, optimization algorithms and computational design.
 
-## Empirical Studies
-
-[**Kafkaesque Stochasticity**](studies/kafkaesque/) — An investigation of the temporal dynamics and probabilistic structure of Kafkaesque occurrences.
-
 ## Advent
 
-> The increasing prevalence of Kafkaesque occurrences in the surrounding environments has culminated in considerable frustration and exasperation, along with occasional existential reflection; perhaps knowing the probability of their happenstance and underlying dynamics might offer some degree of "certainty" and psychological consolation.
+> The increasing prevalence of Kafkaesque occurrences in the surrounding environments has culminated in considerable frustration and exasperation, along with occasional existential reflection; perhaps knowing the probability of their happenstance and underlying dynamics might offer some degree of "certainty" and psychological consolation. *(see [Studies - Kafkaesque Stochasticity](studies/kafkaesque/))*
 
 ## License
 

@@ -28,7 +28,11 @@ This study examines the stochastic behaviour of Kafkaesque occurrences amidst th
 | `modality` | Interaction modality |
 | `subject` | Subject associated with the occurrence |
 | `ka_score` | **Kafkaesque Absurdity Score**: <br>An integer from `1` to `10`, its string representation (`"1"`–`"10"`), or `"inf"`. <br> *Higher finite scores indicate greater perceived absurdity without implying proportional differences in magnitude. <br> `"inf"` denotes severity beyond the finite scale and should be assigned sparingly, reserved for exceptional occurrences.* |
-| `testimony` |  Description of the occurrence; *retained for descriptive and retrospective purposes, excluded from stochastic model estimation and forecasting.* |
+| `testimony` | Description of the occurrence; distinguishes otherwise identical observations. Retained for descriptive and retrospective purposes, excluded from stochastic model estimation and forecasting. |
+
+*Identical occurrences, including their testimonies, are not permitted.
+Multiple occurrences with otherwise identical attributes may be recorded
+provided their testimonies differ.*
 
 #### Kafkaesque Absurdity Score - Scoring Guidelines
 
@@ -41,26 +45,50 @@ This study examines the stochastic behaviour of Kafkaesque occurrences amidst th
 | ∞ | Transcendent | Absurdity beyond the meaningful limits of the finite scoring framework, for which conventional severity comparisons become inadequate. |
 
 ### Subject Presence
-`presence` is subject-specific and supports multiple intervals.
+Presence intervals are subject-specific, with support for multiple
+non-overlapping intervals and ongoing presence.
 
-*When provided, it defines the complete exposure intervals, preventing non-presence from being misinterpreted as reduced occurrence intensity. All associated occurrences must fall within their subjects' presence intervals.*
+When provided, these intervals define the subject's exposure, preventing
+periods of non-presence from being misinterpreted as reduced occurrence
+intensity.
 
 ```json
 {
     "subject": "annoyance_1",
     "start": "2026-01-01 00:00:00",
-    "end": "2026-07-01 23:59:59",
+    "end": "2026-07-01 23:59:59"
 }
 ```
 | Attribute | Description |
 |---|---|
 | `subject` | Subject identifier |
 | `start` | Beginning of the presence interval |
-| `end` | End of the presence interval (exclusive) |
+| `end` | End of the presence interval (inclusive); `null` denotes ongoing presence |
 
 
-### Data Storage
+### Changepoints
 
-The project utilizes **Supabase PostgreSQL** for collection and storage of observations. For details, refer to the [Supabase Module](supabase/).
+Changepoints represent identified temporal boundaries at which the underlying occurrence dynamics may have undergone structural changes.
 
-*The modelling library is **independent of Supabase and PostgreSQL**, accepting observations regardless of their original data source.*
+```json
+{
+    "timestamp": "2026-11-01 00:00:00",
+    "testimony": "some briliant testament to the boundless biodiversity of humanity."
+}
+```
+
+| Attribute | Description |
+|---|---|
+| `timestamp` | Temporal location of the changepoint |
+| `testimony` | Optional description of the circumstances motivating its identification |
+
+Recorded changepoints represent candidate structural transitions rather than statistically established changes in the underlying process.
+
+## Data Storage
+
+Observations are maintained within the `kafkaesque` schema of the project's
+multi-study PostgreSQL database. See the [Supabase documentation](../../supabase/)
+for the database architecture and access control mechanisms.
+
+*The modelling library remains independent of Supabase and PostgreSQL,
+accepting observations regardless of their original data source.*
