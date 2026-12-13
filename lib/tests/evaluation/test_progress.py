@@ -142,6 +142,13 @@ def test_trial_configurations_in_static_dashboard():
     assert "&lt;second&gt;" in third
     assert 'class="se-chevron"' in second
     assert 'class="se-best"' in html
+    assert html.count(
+        '<span class="se-best-label">Best</span>'
+    ) == 1
+    assert '<span class="se-best-label">Best</span>' in second
+    assert '<span class="se-status-label">Completed</span>' not in second
+    assert '<span class="se-status-label">Timeout</span>' in third
+    assert '<span class="se-best-label">Best</span>' not in third
 
 
 def test_notebook_reuses_display(monkeypatch):

@@ -64,25 +64,30 @@
     </div>
 {% endmacro %}
 
-{% macro trial_cells(entry) %}
+{% macro trial_cells(entry, dynamic_best=false) %}
     {% for value in entry["values"] %}
         <span>{{ value }}</span>
     {% endfor %}
-    <span class="se-status" style="color: {{ entry.color }}">
-        <span class="se-status-label">{{ entry.status }}</span>
-        <span class="se-best-label">Best</span>
+    <span class="se-status{% if dynamic_best %} se-dynamic-status{% endif %}"
+          style="color: {{ entry.color }}">
+        {% if dynamic_best or not entry.best %}
+            <span class="se-status-label">{{ entry.status }}</span>
+        {% endif %}
+        {% if dynamic_best or entry.best %}
+            <span class="se-best-label">Best</span>
+        {% endif %}
         {% if entry.expandable %}
             <span class="se-chevron" aria-hidden="true"></span>
         {% endif %}
     </span>
 {% endmacro %}
 
-{% macro trial(entry) %}
+{% macro trial(entry, dynamic_best=false) %}
     {% set line = 'se-trial-line' ~ (' se-striped' if entry.striped else '') %}
     {% if entry.expandable %}
         <details data-trial="{{ entry.number }}">
             <summary class="{{ line }}" aria-label="Trial {{ entry.number }} configuration">
-                {{ trial_cells(entry) }}
+                {{ trial_cells(entry, dynamic_best) }}
             </summary>
             <div class="se-config">
                 {{ configuration(entry.configuration) }}
@@ -90,7 +95,7 @@
         </details>
     {% else %}
         <div class="{{ line }}">
-            {{ trial_cells(entry) }}
+            {{ trial_cells(entry, dynamic_best) }}
         </div>
     {% endif %}
 {% endmacro %}

@@ -38,7 +38,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: backend
-        run: uv sync
+        run: uv sync --locked
 
       - name: Start db
         run: bash backend/tests/scripts/db.sh

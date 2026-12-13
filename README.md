@@ -36,11 +36,14 @@ pip install "git+https://github.com/mirabelleding/Stochasticity-Engine.git#subdi
 
 ## Examples
 
-[**Model Demonstration**](examples/model-demonstration.ipynb) —
+[**Model Demonstration**](https://nbviewer.org/github/mirabelleding/Stochasticity-Engine/blob/main/examples/model-demonstration.ipynb) —
 A comprehensive, reproducible demonstration of mechanism composition,
 statistical inference, model configuration search, interactive
 diagnostics, probabilistic forecasting, stochastic simulation
 and visualization.
+
+*[Source notebook](examples/model-demonstration.ipynb)*
+
 
 ## Mathematical Framework
 
@@ -970,8 +973,8 @@ Individual entries in the trial history can be expanded to inspect their complet
   />
 </p>
 
-See the [demonstration notebook](examples/model-optimization.ipynb)
-for an interactive example.
+Explore the completed dashboard and its expandable trial history
+in the [interactive demonstration notebook](https://nbviewer.org/github/mirabelleding/Stochasticity-Engine/blob/main/examples/model-demonstration.ipynb).
 
 ## Advent
 

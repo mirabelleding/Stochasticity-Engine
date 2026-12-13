@@ -111,15 +111,18 @@
 }
 
 .se-dashboard .se-best-label {
-    display: none;
     font-weight: 600;
 }
 
-.se-dashboard .se-best .se-best-label {
+.se-dashboard .se-dynamic-status .se-best-label {
+    display: none;
+}
+
+.se-dashboard .se-best .se-dynamic-status .se-best-label {
     display: inline;
 }
 
-.se-dashboard .se-best .se-status-label {
+.se-dashboard .se-best .se-dynamic-status .se-status-label {
     display: none;
 }
 

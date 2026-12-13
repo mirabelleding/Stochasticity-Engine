@@ -81,3 +81,7 @@ exclude_also = [
 
 [tool.coverage.html]
 directory = "htmlcov"
+
+
+[tool.uv]
+add-bounds = "major"

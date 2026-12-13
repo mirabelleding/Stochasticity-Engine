@@ -411,6 +411,7 @@ class _NotebookDashboard:
                         row, self._objective, self._candidates,
                         striped=bool((number - 1) % 2),
                     ),
+                    dynamic_best=True,
                 )
                 self._rows[number] = widget
                 added.append(widget)
