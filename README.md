@@ -10,11 +10,21 @@
 &nbsp;
 [![Coverage](https://img.shields.io/badge/Coverage-%E2%89%A595%25-green?style=flat-square)](lib/pyproject.toml)
 
-A computational framework for the modelling and investigation of stochastic phenomena, encompassing a composable modelling engine, analytical tools and empirical studies.
+A composable computational framework for the modelling and investigation of stochastic phenomena, encompassing statistical inference, simulation, forecasting, model configuration search and empirical studies.
 
 *Currently supporting temporal point processes.*
 
-Stochastic process models are constructed through the composition of individual mechanisms, generalizing classical Poisson, Hawkes and Markov-modulated processes within a unified framework for statistical inference, probabilistic forecasting and model configuration search.
+## Design Philosophy
+
+>***Composability by design.***
+
+The fundamental abstraction of Stochasticity-Engine is not the stochastic process family, but its constituent mathematical mechanisms.
+
+Classical Poisson, Hawkes and Markov-modulated processes emerge as particular configurations within a unified modelling architecture. Rather than sharing computational utilities across distinct model implementations, the framework establishes composability at the modelling abstraction layer itself.
+
+The architecture reflects the mathematical structure of stochastic processes, allowing mechanisms to be composed, extended and systematically explored while retaining specialized numerical procedures where computationally appropriate.
+
+See [Computational Implementation](docs/implementation.md) for the underlying computational design.
 
 ## Installation
 
@@ -940,15 +950,17 @@ Results are maintained incrementally throughout execution. Failed and timed-out 
 
 With `verbose=True`, notebook environments display an interactive dashboard providing real-time optimization progress, the best observed objective, active mechanism configurations, execution times, estimated remaining duration and trial timeout countdowns. Individual entries in the trial history can be expanded to inspect their complete mechanism configurations throughout the optimization process.
 
+## Advent
+
+> The increasing prevalence of Kafkaesque occurrences in the surrounding environments has culminated in considerable frustration and exasperation, along with occasional existential reflection; perhaps knowing the probability of their happenstance and underlying dynamics might offer some degree of "certainty" and psychological consolation. *(see [Studies - Kafkaesque Stochasticity](studies/kafkaesque/))*
+
+
 ## Documentation
 
 [**Mathematical Methodology**](docs/methodology.md) — Stochastic formulation, likelihood construction, statistical estimation, model evaluation and probabilistic forecasting.
 
 [**Computational Implementation**](docs/implementation.md) — Mechanism composition, numerical inference, optimization algorithms and computational design.
 
-## Advent
-
-> The increasing prevalence of Kafkaesque occurrences in the surrounding environments has culminated in considerable frustration and exasperation, along with occasional existential reflection; perhaps knowing the probability of their happenstance and underlying dynamics might offer some degree of "certainty" and psychological consolation. *(see [Studies - Kafkaesque Stochasticity](studies/kafkaesque/))*
 
 ## License
 
