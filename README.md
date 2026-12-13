@@ -34,6 +34,14 @@ See [Computational Implementation](docs/implementation.md) for the underlying co
 pip install "git+https://github.com/mirabelleding/Stochasticity-Engine.git#subdirectory=lib"
 ```
 
+## Examples
+
+[**Model Demonstration**](examples/model-demonstration.ipynb) —
+A comprehensive, reproducible demonstration of mechanism composition,
+statistical inference, model configuration search, interactive
+diagnostics, probabilistic forecasting, stochastic simulation
+and visualization.
+
 ## Mathematical Framework
 
 ### Observation Process
@@ -948,7 +956,22 @@ optimizer.model
 
 Results are maintained incrementally throughout execution. Failed and timed-out trials remain visible in the results.
 
-With `verbose=True`, notebook environments display an interactive dashboard providing real-time optimization progress, the best observed objective, active mechanism configurations, execution times, estimated remaining duration and trial timeout countdowns. Individual entries in the trial history can be expanded to inspect their complete mechanism configurations throughout the optimization process.
+#### Interactive Optimization Dashboard
+
+With `verbose=True`, notebook environments display an interactive dashboard providing real-time optimization progress, the best observed objective value, active mechanism configurations, trial execution times, estimated remaining duration and trial timeout countdowns.
+
+Individual entries in the trial history can be expanded to inspect their complete mechanism configurations throughout the optimization process.
+
+<p align="center">
+  <img
+    src="examples/optimizer-dashboard.png"
+    alt="Interactive model optimization dashboard"
+    width="100%"
+  />
+</p>
+
+See the [demonstration notebook](examples/model-optimization.ipynb)
+for an interactive example.
 
 ## Advent
 
