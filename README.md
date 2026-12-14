@@ -2,7 +2,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue?style=flat-square)](https://www.python.org/downloads/)
 &nbsp;
-[![License](https://img.shields.io/github/license/mirabelleding/Stochasticity-Engine?style=flat-square&label=License)](LICENSE)
+[![License](https://img.shields.io/badge/License-BSD--3--Clause-green?style=flat-square)](LICENSE)
 </br>
 [![Library Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/Stochasticity-Engine/lib-tests.yml?branch=main&style=flat-square&label=Library%20Tests)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/lib-tests.yml)
 &nbsp;
