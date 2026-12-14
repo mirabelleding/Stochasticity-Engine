@@ -13,8 +13,8 @@ source:
     - supabase/README.md
 
   order:
-    - docs/methodology.md
     - docs/implementation.md
+    - docs/mathematics.md
     - docs/testing.md
     - supabase/README.md
     - studies/kafkaesque/README.md
