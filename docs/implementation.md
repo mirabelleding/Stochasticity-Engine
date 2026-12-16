@@ -1893,4 +1893,4 @@ The present implementation encompasses finite-dimensional temporal point process
 
 These limitations reflect the present mathematical and computational formulations rather than inherent restrictions of the composable architecture. Alternative excitation kernels, richer latent dynamics, mark dependencies and exposure representations may be incorporated through further extensions of the framework.
 
-The mathematical formulation and statistical interpretation of the implemented mechanisms are described in [Mathematical Methodology](methodology.md).
+The mathematical formulation and statistical interpretation of the implemented mechanisms are described in [Mathematical Methodology](https://mirabelleding.github.io/Stochasticity-Engine/docs/mathematics.html).

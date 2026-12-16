@@ -14,15 +14,15 @@ A composable computational framework for the modelling and investigation of stoc
 
 ## Design Philosophy
 
->***Composability by design.***
+> ***Composability by design.***
 
-The fundamental abstraction of Stochasticity-Engine is not the stochastic process family, but its constituent mathematical mechanisms.
+Many classical stochastic process families can be conceptualized as compositions of underlying mathematical mechanisms. The architecture of Stochasticity-Engine embodies this compositional paradigm, treating mechanisms as the fundamental abstractions rather than individual process families.
 
-Classical Poisson, Hawkes and Markov-modulated processes emerge as particular configurations within a unified modelling architecture. Rather than sharing computational utilities across distinct model implementations, the framework establishes composability at the modelling abstraction layer itself.
+Poisson, Hawkes and Markov-modulated processes consequently emerge as particular configurations within a unified modelling architecture. Rather than sharing computational utilities across distinct model implementations, the framework establishes composability at the modelling abstraction layer itself.
 
-The architecture reflects the mathematical structure of stochastic processes, allowing mechanisms to be composed, extended and systematically explored while retaining specialized numerical procedures where computationally appropriate.
+This architecture allows mathematical mechanisms to be composed, extended and systematically explored while retaining specialized numerical procedures where computationally appropriate.
 
-See [Computational Implementation](docs/implementation.md) for the underlying computational design.
+See [Computational Implementation](https://mirabelleding.github.io/Stochasticity-Engine/docs/implementation.html) for the underlying computational design.
 
 ## Installation
 
@@ -175,6 +175,8 @@ Classical stochastic process families emerge as particular mechanism configurati
 | Nonhomogeneous Markov-Modulated Hawkes | ✓ | ✓ | ✓ |
 
 Exposure constraints, structural changes, batch arrivals and categorical marks may be incorporated into these configurations.
+
+See [Mathematical Methodology](https://mirabelleding.github.io/Stochasticity-Engine/docs/mathematics.html) for the mathematical foundations and statistical formulations.
 
 ## Modelling Interface
 
@@ -980,9 +982,9 @@ Stochasticity-Engine serves as the computational foundation of [Stochasticity-We
 
 ## Documentation
 
-[**Mathematical Methodology**](docs/mathematics.md) — Stochastic formulation, likelihood construction, statistical estimation, model evaluation and probabilistic forecasting.
+[**Mathematical Methodology**](https://mirabelleding.github.io/Stochasticity-Engine/docs/mathematics.html) — Stochastic formulation, likelihood construction, statistical estimation, model evaluation and probabilistic forecasting.
 
-[**Computational Implementation**](docs/implementation.md) — Mechanism composition, numerical inference, optimization algorithms and computational design.
+[**Computational Implementation**](https://mirabelleding.github.io/Stochasticity-Engine/docs/implementation.html) — Mechanism composition, numerical inference, optimization algorithms and computational design.
 
 
 ## License

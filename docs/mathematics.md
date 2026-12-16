@@ -1025,3 +1025,7 @@ Classical process families are obtained by disabling particular mechanisms:
 | Any of the above with batch arrivals | Corresponding compound arrival process |
 
 Marks, exposure restrictions, calendar effects, temporal trends and structural changes extend these configurations without requiring separate model implementations.
+
+See [Computational Implementation](implementation.md) for the
+algorithms, computational abstractions and architectural design
+derived from these mathematical formulations.
