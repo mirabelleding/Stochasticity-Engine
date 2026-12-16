@@ -9,15 +9,11 @@ source:
 
   include:
     - docs/**/*.md
-    - studies/**/README.md
-    - supabase/README.md
 
   order:
     - docs/implementation.md
     - docs/mathematics.md
     - docs/testing.md
-    - supabase/README.md
-    - studies/kafkaesque/README.md
 
   trusted_html: false
 

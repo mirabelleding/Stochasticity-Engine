@@ -4,11 +4,9 @@
 &nbsp;
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-green?style=flat-square)](LICENSE)
 </br>
-[![Library Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/Stochasticity-Engine/lib-tests.yml?branch=main&style=flat-square&label=Library%20Tests)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/lib-tests.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/Stochasticity-Engine/lib-tests.yml?branch=main&style=flat-square&label=Tests)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/lib-tests.yml)
 &nbsp;
-[![Backend Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/Stochasticity-Engine/backend-tests.yml?branch=main&style=flat-square&label=Backend%20Tests)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/backend-tests.yml)
-&nbsp;
-[![Coverage](https://img.shields.io/badge/Coverage-%E2%89%A595%25-green?style=flat-square)](lib/pyproject.toml)
+[![Coverage](https://img.shields.io/badge/Coverage-%E2%89%A595%25-green?style=flat-square)](pyproject.toml)
 
 A composable computational framework for the modelling and investigation of stochastic phenomena, encompassing statistical inference, simulation, forecasting, model configuration search and empirical studies.
 
@@ -31,7 +29,7 @@ See [Computational Implementation](docs/implementation.md) for the underlying co
 *Requires Python 3.11 or later.*
 
 ```bash
-pip install "git+https://github.com/mirabelleding/Stochasticity-Engine.git#subdirectory=lib"
+pip install "git+https://github.com/mirabelleding/Stochasticity-Engine.git"
 ```
 
 ## Examples
@@ -976,14 +974,13 @@ Individual entries in the trial history can be expanded to inspect their complet
 Explore the completed dashboard and its expandable trial history
 in the [interactive demonstration notebook](https://nbviewer.org/github/mirabelleding/Stochasticity-Engine/blob/main/examples/model-demonstration.ipynb).
 
-## Advent
+## Application Integration
 
-> The increasing prevalence of Kafkaesque occurrences in the surrounding environments has culminated in considerable frustration and exasperation, along with occasional existential reflection; perhaps knowing the probability of their happenstance and underlying dynamics might offer some degree of "certainty" and psychological consolation. *(see [Studies - Kafkaesque Stochasticity](studies/kafkaesque/))*
-
+Stochasticity-Engine serves as the computational foundation of [Stochasticity-Web](https://github.com/mirabelleding/Stochasticity-Web), an interactive platform for stochastic modelling and statistical analysis.
 
 ## Documentation
 
-[**Mathematical Methodology**](docs/methodology.md) — Stochastic formulation, likelihood construction, statistical estimation, model evaluation and probabilistic forecasting.
+[**Mathematical Methodology**](docs/mathematics.md) — Stochastic formulation, likelihood construction, statistical estimation, model evaluation and probabilistic forecasting.
 
 [**Computational Implementation**](docs/implementation.md) — Mechanism composition, numerical inference, optimization algorithms and computational design.
 
