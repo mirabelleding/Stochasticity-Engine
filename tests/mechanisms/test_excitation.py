@@ -53,7 +53,10 @@ def test_excitation_gradient(hawkes_data, cross, beta):
 
     def gradient(vector):
         amplitude, decay = excitation_gradient(
-            *timeline, vector[:-1].reshape(shape), np.exp(vector[-1]), weights,
+            *timeline,
+            vector[:-1].reshape(shape),
+            np.exp(vector[-1]),
+            weights,
         )
 
         return np.r_[amplitude.ravel(), decay]
@@ -145,7 +148,12 @@ def test_analytical_reference(excitation_data, cross, beta):
     expected = reference(*excitation_data, alpha, beta)
 
     for result, target in zip(actual, expected):
-        np.testing.assert_allclose(result, target, rtol=1e-12, atol=1e-14)
+        np.testing.assert_allclose(
+            result,
+            target,
+            rtol=1e-12,
+            atol=1e-14,
+        )
 
 
 def test_simultaneous_arrivals():
@@ -162,8 +170,13 @@ def test_simultaneous_arrivals():
         alpha, 1.,
     )
     decay = np.exp(-1.)
-    np.testing.assert_allclose(event, [0., 0.5*decay, 0.2*decay, 0.5*decay,
-                                       0.2*decay**2 + (2*0.2+0.4)*decay])
+    np.testing.assert_allclose(
+        event,
+        [
+            0., 0.5 * decay, 0.2 * decay, 0.5 * decay,
+            0.2 * decay**2 + (2 * 0.2 + 0.4) * decay,
+        ],
+    )
 
 
 def test_exposure_gap():
@@ -186,7 +199,10 @@ def test_exposure_gap():
 
 
 def test_adjacent_exposure_intervals():
-    times, dims = excitation_timestamps([0, 1, 2]), np.zeros(3, dtype=np.int64)
+    times, dims = (
+        excitation_timestamps([0, 1, 2]),
+        np.zeros(3, dtype=np.int64),
+    )
     alpha = np.array([0.3])
     whole = excitation_terms(
         *prepare_excitation(
@@ -225,7 +241,10 @@ def test_cross_excitation_without_target_events():
         ),
         np.array([[0., 0.], [0.7, 0.]]), 1.,
     )
-    np.testing.assert_allclose(integral, [0., 0.7*(np.exp(-1.)-np.exp(-2.))])
+    np.testing.assert_allclose(
+        integral,
+        [0., 0.7 * (np.exp(-1.) - np.exp(-2.))],
+    )
     np.testing.assert_allclose(terminal, [0., 0.7*np.exp(-2.)])
 
 
@@ -245,7 +264,10 @@ def test_zero_excitation(excitation_data, cross):
     event, integral, terminal = excitation_terms(
         *prepare_excitation(*excitation_data), alpha, 1.,
     )
-    np.testing.assert_array_equal(event, np.zeros(len(excitation_data[0])))
+    np.testing.assert_array_equal(
+        event,
+        np.zeros(len(excitation_data[0])),
+    )
     np.testing.assert_array_equal(integral, np.zeros(4))
     np.testing.assert_array_equal(terminal, np.zeros(4))
 
@@ -256,9 +278,12 @@ def test_timestamp_precision(unit):
     step = np.timedelta64(1, unit)
     times = np.array([start, start + step])
     dims = np.array([0, 0])
-    excitation_data = (times, dims, np.array([start]), np.array(
-        [start + 2*step],
-    ), np.array([0]))
+    excitation_data = (
+        times, dims,
+        np.array([start]),
+        np.array([start + 2 * step]),
+        np.array([0]),
+    )
     beta = float(HOUR / step)
     alpha = np.array([0.6])
     actual = excitation_terms(
@@ -365,7 +390,11 @@ def test_composition_with_deterministic_baseline(excitation_data):
 
     integrated = 0.
 
-    for start, end, dim in zip((a - origin) / HOUR, (b - origin) / HOUR, d):
+    for start, end, dim in zip(
+        (a - origin) / HOUR,
+        (b - origin) / HOUR,
+        d,
+    ):
         points = np.unique(np.r_[
             np.arange(np.floor(start) + 1, end), hours, cut,
         ])

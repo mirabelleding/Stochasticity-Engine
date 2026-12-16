@@ -15,13 +15,18 @@ def test_categorical_smoothing(smoothing):
         codes, dimensions, 2, 3,
         smoothing=smoothing,
     )
-    expected = (np.array([2., 1., 0.]) + smoothing) / (3 + 3 * smoothing)
+    expected = (
+        (np.array([2., 1., 0.]) + smoothing)
+        / (3 + 3 * smoothing)
+    )
     np.testing.assert_allclose(probabilities[0], expected)
     np.testing.assert_allclose(
         probabilities[1],
         np.full(3, 1 / 3) if smoothing else np.zeros(3),
     )
-    assert ll == pytest.approx(2 * np.log(expected[0]) + np.log(expected[1]))
+    assert ll == pytest.approx(
+        2 * np.log(expected[0]) + np.log(expected[1]),
+    )
 
 
 def test_categorical():
@@ -38,7 +43,10 @@ def test_categorical():
 def test_marks_preserve_enum_order():
 
     inputs = Inputs(pl.DataFrame({
-        "time": ["2026-01-05 00:00", "2026-01-05 01:00", "2026-01-05 02:00"],
+        "time": [
+            "2026-01-05 00:00", "2026-01-05 01:00",
+            "2026-01-05 02:00",
+        ],
         "severity": pl.Series(
             ["high", "low", "high"],
             dtype=pl.Enum(["low", "high", "unused"]),

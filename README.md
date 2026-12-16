@@ -4,7 +4,7 @@
 &nbsp;
 [![License](https://img.shields.io/badge/License-BSD--3--Clause-green?style=flat-square)](LICENSE)
 </br>
-[![Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/Stochasticity-Engine/lib-tests.yml?branch=main&style=flat-square&label=Tests)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/lib-tests.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/mirabelleding/Stochasticity-Engine/tests.yml?branch=main&style=flat-square&label=Tests)](https://github.com/mirabelleding/Stochasticity-Engine/actions/workflows/tests.yml)
 &nbsp;
 [![Coverage](https://img.shields.io/badge/Coverage-%E2%89%A595%25-green?style=flat-square)](pyproject.toml)
 

@@ -64,10 +64,16 @@ def test_fit_replay_forecast(trend, effect):
     )
     design, temporal = fitted.baseline_design, fitted.temporal
     assert design is not None
-    assert parameter_count(fitted, calendar=True) == design.n_parameters + 2
+    assert (
+        parameter_count(fitted, calendar=True)
+        == design.n_parameters + 2
+    )
 
     for records in (training, test):
-        mask, _ = prepare_batches(records.timestamps, records.event_dimensions)
+        mask, _ = prepare_batches(
+            records.timestamps,
+            records.event_dimensions,
+        )
         values, _ = design.matrices(records.timestamps[mask])
         integrate, _, _ = prepare_design_integral(
             design,
@@ -79,7 +85,8 @@ def test_fit_replay_forecast(trend, effect):
         log_rates = np.log(temporal.rates)
         _, _, compensator = integrate(temporal.params, log_rates)
         expected = (
-            (values @ temporal.params + log_rates[0]).sum() - compensator.sum()
+            (values @ temporal.params + log_rates[0]).sum()
+            - compensator.sum()
         )
 
         if records is training:

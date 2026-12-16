@@ -13,15 +13,39 @@ def test_weekly_hour_index():
         '1969-12-29T00:00', '1970-01-01T00:00',
         '2026-01-04T23:59', '2026-01-05T00:00',
     ], dtype='datetime64[m]')
-    np.testing.assert_array_equal(weekly_hour_index(times), [0, 72, 167, 0])
+    np.testing.assert_array_equal(
+        weekly_hour_index(times),
+        [0, 72, 167, 0],
+    )
 
 
 @pytest.mark.parametrize('start,end,bins', [
     ('2026-01-05T09:15', '2026-01-05T09:45', {9: .5}),
-    ('2026-01-05T09:30', '2026-01-05T10:15', {9: .5, 10: .25}),
+    (
+        '2026-01-05T09:30', '2026-01-05T10:15',
+        {
+            9: .5,
+            10: .25,
+        },
+    ),
     ('2026-01-05T09:00', '2026-01-05T10:00', {9: 1}),
-    ('2026-01-05T09:30', '2026-01-05T12:00', {9: .5, 10: 1, 11: 1}),
-    ('2026-01-11T22:30', '2026-01-12T01:15', {166: .5, 167: 1, 0: 1, 1: .25}),
+    (
+        '2026-01-05T09:30', '2026-01-05T12:00',
+        {
+            9: .5,
+            10: 1,
+            11: 1,
+        },
+    ),
+    (
+        '2026-01-11T22:30', '2026-01-12T01:15',
+        {
+            166: .5,
+            167: 1,
+            0: 1,
+            1: .25,
+        },
+    ),
     ('2026-01-11T23:30', '2026-01-12T00:00', {167: .5}),
 ])
 def test_partial_intervals(start, end, bins):
@@ -48,7 +72,10 @@ def test_complete_weeks(weeks):
 
 
 def test_nanosecond_boundary():
-    starts = np.array(['2026-01-05T09:59:59.999999999'], dtype='datetime64[ns]')
+    starts = np.array(
+        ['2026-01-05T09:59:59.999999999'],
+        dtype='datetime64[ns]',
+    )
     ends = starts + np.timedelta64(2, 'ns')
     hours = calendar_exposure(starts, ends, np.array([0]), 1)
     np.testing.assert_allclose(
@@ -66,7 +93,10 @@ def test_random_intervals_against_hourly_reference():
     starts = origin + rng.integers(0, 60 * 24 * 365, 60).astype(
         'timedelta64[m]',
     )
-    ends = starts + rng.integers(1, 60 * 24 * 30, 60).astype('timedelta64[m]')
+    ends = (
+        starts
+        + rng.integers(1, 60 * 24 * 30, 60).astype('timedelta64[m]')
+    )
     dims = rng.integers(0, 4, 60)
     expected = np.zeros((4, 168))
 
@@ -76,17 +106,28 @@ def test_random_intervals_against_hourly_reference():
         while current < end:
             boundary = min(
                 end,
-                current.astype('datetime64[h]') + np.timedelta64(1, 'h'),
+                current.astype('datetime64[h]')
+                + np.timedelta64(1, 'h'),
             )
-            index = (int(
-                current.astype('datetime64[h]').astype(np.int64),
-            ) + 72) % 168
-            expected[dim, index] += (boundary - current) / np.timedelta64(1, 'h')
+            index = (
+                int(
+                    current
+                    .astype('datetime64[h]')
+                    .astype(np.int64)
+                ) + 72
+            ) % 168
+            expected[dim, index] += (
+                (boundary - current) / np.timedelta64(1, 'h')
+            )
             current = boundary
+
     actual = calendar_exposure(starts, ends, dims, 4)
     np.testing.assert_allclose(actual.reshape(4, 168), expected)
-    np.testing.assert_allclose(actual.sum(axis=(1, 2)), np.bincount(
-        dims,
-        weights=(ends - starts) / np.timedelta64(1, 'h'),
-        minlength=4,
-    ))
+    np.testing.assert_allclose(
+        actual.sum(axis=(1, 2)),
+        np.bincount(
+            dims,
+            weights=(ends - starts) / np.timedelta64(1, 'h'),
+            minlength=4,
+        ),
+    )

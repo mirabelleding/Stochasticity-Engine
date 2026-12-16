@@ -67,7 +67,11 @@ def test_daily_exposure(records):
 
     assert result.rows() == [
         ("A", datetime(2026, 1, 5, 9), datetime(2026, 1, 5, 12)),
-        ("A", datetime(2026, 1, 5, 13, 45), datetime(2026, 1, 5, 15, 30, 0, 1)),
+        (
+            "A",
+            datetime(2026, 1, 5, 13, 45),
+            datetime(2026, 1, 5, 15, 30, 0, 1),
+        ),
         ("B", datetime(2026, 1, 5, 9), datetime(2026, 1, 5, 12)),
         ("B", datetime(2026, 1, 5, 14), datetime(2026, 1, 5, 15)),
     ]

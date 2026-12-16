@@ -56,7 +56,10 @@ def test_nonlinear_basis_accuracy_and_replay(trend):
     design = make_design(trend)
     timestamps = times(np.linspace(0, 25, 811))
     values, slopes = design.matrices(timestamps)
-    truth = exact_basis(trend, elapsed_hours(timestamps, ORIGIN) / design.scale)
+    truth = exact_basis(
+        trend,
+        elapsed_hours(timestamps, ORIGIN) / design.scale,
+    )
     np.testing.assert_allclose(
         values.toarray(),
         truth,
@@ -67,7 +70,10 @@ def test_nonlinear_basis_accuracy_and_replay(trend):
 
     for indices in (slice(20, 50), slice(400, 420), slice(800, None)):
         subset, derivatives = design.matrices(timestamps[indices])
-        np.testing.assert_allclose(subset.toarray(), values[indices].toarray())
+        np.testing.assert_allclose(
+            subset.toarray(),
+            values[indices].toarray(),
+        )
         np.testing.assert_allclose(
             derivatives.toarray(),
             slopes[indices].toarray(),
@@ -83,11 +89,20 @@ def test_nonlinear_integral_and_regularization(trend):
     design = make_design(trend)
     starts, ends, dims = times([0., 2.]), times([6., 8.]), np.arange(2)
     totals = np.array([3., 5.])
-    evaluate, _, _ = prepare_design_integral(design, starts, ends, dims, totals)
+    evaluate, _, _ = prepare_design_integral(
+        design,
+        starts,
+        ends,
+        dims,
+        totals,
+    )
     params = np.linspace(-.4, .8, design.size)
     log_totals, gradient, _ = evaluate(params)
     expected = [
-        quad(lambda t: np.exp(exact_basis(trend, t / 8) @ params), a, b)[0]
+        quad(
+            lambda t: np.exp(exact_basis(trend, t / 8) @ params),
+            a, b,
+        )[0]
         for a, b in ((0., 6.), (2., 8.))
     ]
     bound = trend.tolerance * np.abs(params).sum()
@@ -96,13 +111,20 @@ def test_nonlinear_integral_and_regularization(trend):
         expected,
         rtol=np.expm1(bound),
     )
-    numerical = approx_fprime(params, lambda x: totals @ evaluate(x)[0], 1e-6)
+    numerical = approx_fprime(
+        params,
+        lambda x: totals @ evaluate(x)[0],
+        1e-6,
+    )
     np.testing.assert_allclose(gradient, numerical, atol=5e-6)
     penalty, derivative = design.penalty(params)
     assert penalty == pytest.approx(
         trend.regularization / 2 * (params @ params),
     )
-    np.testing.assert_allclose(derivative, trend.regularization * params)
+    np.testing.assert_allclose(
+        derivative,
+        trend.regularization * params,
+    )
 
 
 @pytest.mark.parametrize("trend", TRENDS)
@@ -151,8 +173,16 @@ def test_nonlinear_mesh_budget():
 def integrated_linear(starts, durations, slope, log_multiplier=0.):
     origin = np.datetime64("2026-01-01", "ns")
     hour_ns = 3_600_000_000_000
-    a = origin + np.rint(np.asarray(starts) * hour_ns).astype("timedelta64[ns]")
-    b = a + np.rint(np.asarray(durations) * hour_ns).astype("timedelta64[ns]")
+    a = (
+        origin
+        + np.rint(np.asarray(starts) * hour_ns)
+        .astype("timedelta64[ns]")
+    )
+    b = (
+        a
+        + np.rint(np.asarray(durations) * hour_ns)
+        .astype("timedelta64[ns]")
+    )
     integral, reference, scale = prepare_baseline_integral(
         a, b, np.arange(len(a)), np.zeros(len(a)),
         trend=True,
@@ -163,7 +193,10 @@ def integrated_linear(starts, durations, slope, log_multiplier=0.):
         a.shape,
     )
 
-    return integral(np.array([slope * scale]), log_rates, gradient=False)[2]
+    return integral(
+        np.array([slope * scale]), log_rates,
+        gradient=False,
+    )[2]
 
 
 def test_elapsed_hours():
@@ -179,7 +212,10 @@ def test_elapsed_hours():
     )
 
 
-@pytest.mark.parametrize("slope", [-2., -0.1, -1e-12, 0., 1e-12, 0.1, 2.])
+@pytest.mark.parametrize(
+    "slope",
+    [-2., -0.1, -1e-12, 0., 1e-12, 0.1, 2.],
+)
 def test_log_linear_integral(slope):
     starts = np.array([0., 0.5, 3.])
     durations = np.array([0.25, 2., 1.5])

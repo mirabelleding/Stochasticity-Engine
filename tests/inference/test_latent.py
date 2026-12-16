@@ -65,13 +65,21 @@ def test_latent_extended_gradient():
     def likelihood(x):
         return evaluate(rates, x, q, multipliers)[0]
 
-    ll, gradients = evaluate(rates, params, q, multipliers, gradient=True)
+    ll, gradients = evaluate(
+        rates, params, q, multipliers,
+        gradient=True,
+    )
     assert ll == pytest.approx(likelihood(params), abs=1e-7)
     numerical = np.array([
         (likelihood(params + step) - likelihood(params - step)) / 2e-5
         for step in 1e-5 * np.eye(design.size)
     ])
-    np.testing.assert_allclose(gradients[1], numerical, atol=2e-5, rtol=2e-5)
+    np.testing.assert_allclose(
+        gradients[1],
+        numerical,
+        atol=2e-5,
+        rtol=2e-5,
+    )
 
 
 def latent_timestamps(hours):
@@ -114,17 +122,23 @@ def test_identical_states_reduce_to_unmodulated_likelihood(
         changepoints=cp,
         arrival_mask=mask,
         mark_codes=(codes,),
-        excitation=excitation)
+        excitation=excitation,
+    )
+
     def multiplier(time):
         j = 0
         effect = 0.
 
         if calendar:
             w, h = divmod(
-                int(weekly_hour_index(np.array(latent_timestamps(time)))),
+                int(
+                    weekly_hour_index(
+                        np.array(latent_timestamps(time)),
+                    )
+                ),
                 24,
             )
-            effect += params[w] + params[7+h]
+            effect += params[w] + params[7 + h]
             j = 31
 
         if trend:
@@ -139,15 +153,25 @@ def test_identical_states_reduce_to_unmodulated_likelihood(
             )]
 
         return np.exp(effect)
-    ev = rates[d] * np.array([multiplier(x) for x in [.2, .2, 1.3, 4.6, 5.1]])
-    integral = sum(rates[k] * quad(
-        multiplier, lo, hi,
-        points=[x for x in [1., 1.5, 2., 3., 4., 4.5, 5.] if lo < x < hi],
-    )[0]
-                   for lo, hi, k in zip([0., 1., 4.], [2., 6., 5.], ed))
-    alpha, beta = (np.array(
-        [[.1, .2], [.3, .1]],
-    ), .7) if excitation else (None, None)
+
+    ev = rates[d] * np.array([
+        multiplier(x) for x in [.2, .2, 1.3, 4.6, 5.1]
+    ])
+    integral = sum(
+        rates[k] * quad(
+            multiplier, lo, hi,
+            points=[
+                x for x in [1., 1.5, 2., 3., 4., 4.5, 5.]
+                if lo < x < hi
+            ],
+        )[0]
+        for lo, hi, k in zip([0., 1., 4.], [2., 6., 5.], ed)
+    )
+    alpha, beta = (
+        (np.array([[.1, .2], [.3, .1]]), .7)
+        if excitation
+        else (None, None)
+    )
 
     if excitation:
         events, integrated, _ = excitation_terms(
@@ -155,7 +179,11 @@ def test_identical_states_reduce_to_unmodulated_likelihood(
         )
         ev += events
         integral += integrated.sum()
-    expected = np.log(ev[mask]).sum() - integral + np.log(p[d, codes]).sum()
+    expected = (
+        np.log(ev[mask]).sum()
+        - integral
+        + np.log(p[d, codes]).sum()
+    )
     ll, filtered = evaluate(
         rates, params, q,
         np.ones(2),
@@ -175,7 +203,9 @@ def test_tied_marks_update_same_hidden_state():
     t = latent_timestamps([1., 1.])
     d = np.zeros(2, dtype=int)
     evaluate, boundaries, _, _ = prepare_latent(
-        t, d, latent_timestamps([0.]), latent_timestamps([2.]), np.array([0]),
+        t, d,
+        latent_timestamps([0.]), latent_timestamps([2.]),
+        np.array([0]),
         1,
         arrival_mask=np.array([True, False]),
         mark_codes=(np.array([0, 0]),))
@@ -197,10 +227,14 @@ def test_tied_marks_update_same_hidden_state():
 
 @pytest.mark.intensive
 def test_fit_baseline_and_marks():
-    t = latent_timestamps([1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2])
+    t = latent_timestamps(
+        [1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2],
+    )
     d = np.zeros(len(t), dtype=int)
     fitted = fit_latent(
-        t, d, latent_timestamps([0.]), latent_timestamps([20.]), np.array([0]),
+        t, d,
+        latent_timestamps([0.]), latent_timestamps([20.]),
+        np.array([0]),
         1,
                         mark_codes=(np.array(
                             [0, 1, 1, 1, 1, 0, 0, 1, 1, 1],
@@ -208,9 +242,15 @@ def test_fit_baseline_and_marks():
                         n_categories=(2,))
     assert fitted.optimization.success
     assert np.isfinite(fitted.log_likelihood)
-    assert fitted.log_likelihood <= fitted.temporal_log_likelihood + 1e-8
+    assert (
+        fitted.log_likelihood
+        <= fitted.temporal_log_likelihood + 1e-8
+    )
     np.testing.assert_allclose(fitted.filtered_states.sum(axis=1), 1.)
-    np.testing.assert_allclose(fitted.mark_probabilities[0].sum(axis=-1), 1.)
+    np.testing.assert_allclose(
+        fitted.mark_probabilities[0].sum(axis=-1),
+        1.,
+    )
     assert np.all(np.diff(fitted.multipliers) >= 0)
 
 
@@ -224,7 +264,8 @@ def test_fit_with_excitation_and_batches(cross):
     mask = np.ones(len(t), dtype=bool)
     mask[1] = False
     fitted = fit_latent(
-        t, d, latent_timestamps([0., 0.]), latent_timestamps([20., 20.]),
+        t, d,
+        latent_timestamps([0., 0.]), latent_timestamps([20., 20.]),
         np.arange(2), 2,
                         excitation=True,
                         cross_excitation=cross,
@@ -242,11 +283,15 @@ def test_fit_with_excitation_and_batches(cross):
 
 @pytest.mark.intensive
 def test_marks_not_modulated_use_empirical_mle():
-    t = latent_timestamps([1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2])
+    t = latent_timestamps(
+        [1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2],
+    )
     d = np.zeros(len(t), dtype=int)
     codes = np.array([0, 1, 1, 1, 1, 0, 0, 1, 1, 1])
     fitted = fit_latent(
-        t, d, latent_timestamps([0.]), latent_timestamps([20.]), np.array([0]),
+        t, d,
+        latent_timestamps([0.]), latent_timestamps([20.]),
+        np.array([0]),
         1,
                         modulate_marks=False,
                         mark_codes=(codes,),
@@ -265,11 +310,15 @@ def test_marks_not_modulated_use_empirical_mle():
 
 @pytest.mark.intensive
 def test_three_states_marks_only():
-    t = latent_timestamps([1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2])
+    t = latent_timestamps(
+        [1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2],
+    )
     d = np.zeros(len(t), dtype=int)
     codes = np.array([0, 1, 1, 1, 1, 0, 0, 1, 1, 1])
     fitted = fit_latent(
-        t, d, latent_timestamps([0.]), latent_timestamps([20.]), np.array([0]),
+        t, d,
+        latent_timestamps([0.]), latent_timestamps([20.]),
+        np.array([0]),
         1,
                         states=3,
                         modulate_baseline=False,
@@ -281,7 +330,10 @@ def test_three_states_marks_only():
 
 
 def test_nanosecond_ties_not_collapsed():
-    t = latent_timestamps([0., 0.]) + np.array([1, 2]).astype('timedelta64[ns]')
+    t = (
+        latent_timestamps([0., 0.])
+        + np.array([1, 2]).astype('timedelta64[ns]')
+    )
     _, boundaries, _, _ = prepare_latent(
         t,
         np.array([0, 0]),
@@ -304,7 +356,9 @@ def test_latent_parameter_layout(modulate_marks, cross_excitation):
     exposure = np.array([4., 2., 3.])
     codes = np.array([0, 1, 1, 0])
 
-    unpack, penalty, bounds, constraints, initialize = prepare_latent_parameters(
+    (
+        unpack, penalty, bounds, constraints, initialize,
+    ) = prepare_latent_parameters(
         dimensions, totals, exposure, 3, 31,
         modulate_baseline=True,
         modulate_marks=modulate_marks,
@@ -332,7 +386,10 @@ def test_latent_parameter_layout(modulate_marks, cross_excitation):
     np.testing.assert_allclose(multipliers, [1., 2., 4.])
     np.testing.assert_allclose(q.sum(axis=1), 0.)
     np.testing.assert_allclose(np.diag(q), -1 / 24)
-    np.testing.assert_allclose(np.exp(marks[0][:, :2]).sum(axis=-1), 1.)
+    np.testing.assert_allclose(
+        np.exp(marks[0][:, :2]).sum(axis=-1),
+        1.,
+    )
     assert np.isneginf(marks[0][:, 2]).all()
     assert beta == pytest.approx(.5)
     assert alpha.shape == ((3, 3) if cross_excitation else (3,))
@@ -354,7 +411,10 @@ def test_latent_parameter_layout(modulate_marks, cross_excitation):
 @pytest.mark.intensive
 def test_excitation_timeline_prepared_once(monkeypatch):
     origin = np.datetime64("2024-01-01T00", "h")
-    timestamps = origin + np.array([1, 2, 3, 8, 9]).astype("timedelta64[h]")
+    timestamps = (
+        origin
+        + np.array([1, 2, 3, 8, 9]).astype("timedelta64[h]")
+    )
     starts = np.array([origin])
     ends = starts + np.timedelta64(10, "h")
     dimensions = np.zeros(len(timestamps), dtype=np.int64)
@@ -415,7 +475,8 @@ def test_optimizer_rejects_failed_trial(monkeypatch):
     )
     fitted = latent.fit_latent(
         timestamps, np.zeros(len(timestamps), dtype=int),
-        np.array([origin]), np.array([origin + np.timedelta64(2, "h")]),
+        np.array([origin]),
+        np.array([origin + np.timedelta64(2, "h")]),
         np.array([0]), 1,
     )
 
@@ -459,8 +520,11 @@ def test_composed_gradient(calendar, trend, cross, modulate_marks):
     )
     totals = np.bincount(dimensions[mask], minlength=3)
     exposure = np.array([5., 6., 2.])
-    unpack, penalty, _, constraints, initialize, pullback = prepare_latent_parameters(
-        dimensions, totals, exposure, 3, 31 * calendar + int(trend) + len(cuts),
+    (
+        unpack, penalty, _, constraints, initialize, pullback,
+    ) = prepare_latent_parameters(
+        dimensions, totals, exposure,
+        3, 31 * calendar + int(trend) + len(cuts),
         modulate_baseline=True,
         modulate_marks=modulate_marks,
         calendar=calendar,
@@ -495,7 +559,12 @@ def test_composed_gradient(calendar, trend, cross, modulate_marks):
             - objective(vector - step)
         )) / 2e-5
 
-    np.testing.assert_allclose(analytical, numerical, rtol=1e-4, atol=1e-6)
+    np.testing.assert_allclose(
+        analytical,
+        numerical,
+        rtol=1e-4,
+        atol=1e-6,
+    )
 
     if cross:
         constraint = constraints[0]

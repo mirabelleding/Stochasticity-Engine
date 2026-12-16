@@ -55,7 +55,10 @@ def history(events, start, end):
 def test_unseen_batch_evaluation_and_forecast(specification):
     training = history([1, 2], 0, 4)
     test = history([5, 5, 5], 4, 8)
-    fitted = fit_process(*training[:5], (None,), {}, batch=specification)
+    fitted = fit_process(
+        *training[:5], (None,), {},
+        batch=specification,
+    )
     score = evaluate_history(fitted, training, test)
     assert score.n_arrivals == 1
     assert score.n_occurrences == 3
@@ -63,7 +66,10 @@ def test_unseen_batch_evaluation_and_forecast(specification):
     assert score.batch_log_likelihood == pytest.approx(
         fitted.batch.log_probabilities(np.array([3]), np.array([0])).item(),
     )
-    expected_count = 1 + (3 if specification.distribution == "empirical" else 1)
+    expected_count = 1 + (
+        3 if specification.distribution == "empirical"
+        else 1
+    )
     assert parameter_count(fitted) == expected_count
 
     forecast = predict_process(
@@ -81,7 +87,10 @@ def test_unseen_batch_evaluation_and_forecast(specification):
         2 * mean,
         rel=.04,
     )
-    assert float(forecast.cdf[-1]) == pytest.approx(1 - np.exp(-2), abs=.015)
+    assert float(forecast.cdf[-1]) == pytest.approx(
+        1 - np.exp(-2),
+        abs=.015,
+    )
     assert float(
         forecast.pmf.sel(count=0),
     ) == pytest.approx(
@@ -107,7 +116,10 @@ def test_fitted_batch_mean_in_stability(cross, latent):
         latent=MarkovChain() if latent else None,
     )
     temporal = fitted.temporal
-    branching = temporal.alpha / temporal.beta * fitted.batch.mean_sizes
+    branching = (
+        temporal.alpha / temporal.beta
+        * fitted.batch.mean_sizes
+    )
     radius = spectral_radius(branching) if cross else branching.max()
     assert radius <= BRANCHING_LIMIT + 1e-6
 
@@ -116,7 +128,10 @@ def test_optimizer_compares_batch_distributions(mocked_trials):
 
     training = history([1, 2, 5, 5, 5], 0, 8)
     occurrences = pl.DataFrame({"time": training.timestamps})
-    exposure = pl.DataFrame({"start": training.starts, "end": training.ends})
+    exposure = pl.DataFrame({
+        "start": training.starts,
+        "end": training.ends,
+    })
     optimizer = ModelOptimizer(
         occurrences, exposure,
         timestamp="time",
@@ -126,7 +141,11 @@ def test_optimizer_compares_batch_distributions(mocked_trials):
         trial_timeout=None,
     ).run()
     assert optimizer.results.height == 3
-    assert optimizer.results["out_of_sample_log_likelihood"].is_finite().all()
+    assert (
+        optimizer.results["out_of_sample_log_likelihood"]
+        .is_finite()
+        .all()
+    )
     assert optimizer.results["batch_support"].dtype == pl.List(pl.Int64)
     assert optimizer.results["batch_smoothing"].to_list() == [.5] * 3
 
@@ -137,7 +156,10 @@ def test_optimizer_compares_batch_distributions(mocked_trials):
     ).fit()
     summary = model.summary()
     probabilities = summary.sections["Batch Distribution"]["probability"]
-    assert "Other sizes" in summary.sections["Batch Distribution"]["batch_size"]
+    assert (
+        "Other sizes"
+        in summary.sections["Batch Distribution"]["batch_size"]
+    )
     assert probabilities[-1] > 0.
     assert probabilities.sum() == pytest.approx(1.)
     assert "Batch Parameters" in summary.tables
@@ -153,8 +175,14 @@ def batch_data():
         dtype="timedelta64[h]",
     )
     dims = np.array([0, 1, 0, 0, 0, 1, 1, 0, 1, 1])
-    starts = BATCH_ORIGIN + np.array([0, 0, 0], dtype="timedelta64[h]")
-    ends = BATCH_ORIGIN + np.array([8, 8, 8], dtype="timedelta64[h]")
+    starts = BATCH_ORIGIN + np.array(
+        [0, 0, 0],
+        dtype="timedelta64[h]",
+    )
+    ends = BATCH_ORIGIN + np.array(
+        [8, 8, 8],
+        dtype="timedelta64[h]",
+    )
 
     return times, dims, starts, ends, np.arange(3), 3
 
@@ -165,7 +193,12 @@ def test_poisson_batches(batch_data):
     fitted = fit_deterministic(times[mask], dims[mask], *exposure)
     np.testing.assert_allclose(fitted.rates, [3/8, 4/8, 0])
     batch = fit_batch_sizes(sizes, dims[mask], 3)
-    expected = np.log(3/8)*3 + np.log(4/8)*4 - 7 + batch.log_likelihood
+    expected = (
+        np.log(3 / 8) * 3
+        + np.log(4 / 8) * 4
+        - 7
+        + batch.log_likelihood
+    )
     assert (
         fitted.log_likelihood + batch.log_likelihood
         == pytest.approx(expected)
@@ -177,25 +210,34 @@ def test_poisson_batches(batch_data):
 def test_batch_likelihood(batch_data, cross):
     times, dims, *exposure = batch_data
     mask, _ = prepare_batches(times, dims)
-    fitted = fit_hawkes(*batch_data, cross_excitation=cross, arrival_mask=mask)
-    events, integrated, terminal = excitation_terms(
-        *prepare_excitation(*batch_data[:-1]), fitted.alpha, fitted.beta,
+    fitted = fit_hawkes(
+        *batch_data,
+        cross_excitation=cross,
+        arrival_mask=mask,
     )
-    expected = np.log(
-        fitted.rates[dims[mask]] + events[mask],
-    ).sum() - 8*fitted.rates.sum() - integrated.sum()
+    events, integrated, terminal = excitation_terms(
+        *prepare_excitation(*batch_data[:-1]),
+        fitted.alpha, fitted.beta,
+    )
+    expected = (
+        np.log(fitted.rates[dims[mask]] + events[mask]).sum()
+        - 8 * fitted.rates.sum()
+        - integrated.sum()
+    )
     assert fitted.log_likelihood == pytest.approx(expected)
     np.testing.assert_allclose(fitted.terminal_excitation, terminal)
-    assert fitted.log_likelihood >= fit_deterministic(
-        times[mask],
-        dims[mask],
-        *exposure,
-    ).log_likelihood - 1e-6
-    mean_sizes = np.array([5/3, 5/4, 1])
+    assert (
+        fitted.log_likelihood >= fit_deterministic(
+            times[mask], dims[mask], *exposure,
+        ).log_likelihood - 1e-6
+    )
+    mean_sizes = np.array([5 / 3, 5 / 4, 1])
     branching = fitted.alpha / fitted.beta * mean_sizes
-    radius = np.max(
-        np.abs(np.linalg.eigvals(branching)),
-    ) if cross else branching.max()
+    radius = (
+        np.max(np.abs(np.linalg.eigvals(branching)))
+        if cross
+        else branching.max()
+    )
     assert radius < 1
 
 
@@ -210,13 +252,19 @@ def test_batch_excitation_keeps_multiplicity(batch_data):
     branching = np.array([0.3, 0.2, 0.])
     vector = np.r_[np.zeros(3), branching, np.log(beta)]
     loss, _ = evaluate(vector)
-    events, integrated, _ = excitation_terms(*timeline, beta*branching, beta)
-    expected = 8*np.exp(log_scale).sum() + integrated.sum() - np.log(
-        np.exp(log_scale[dims[mask]]) + events[mask],
-    ).sum()
+    events, integrated, _ = excitation_terms(
+        *timeline, beta * branching, beta,
+    )
+    expected = (
+        8 * np.exp(log_scale).sum()
+        + integrated.sum()
+        - np.log(np.exp(log_scale[dims[mask]]) + events[mask]).sum()
+    )
     assert loss == pytest.approx(expected)
     # At hour 3, dimension 0 has two preceding occurrences at hour 1.
-    assert events[3] == pytest.approx(2 * beta * branching[0] * np.exp(-2*beta))
+    assert events[3] == pytest.approx(
+        2 * beta * branching[0] * np.exp(-2 * beta),
+    )
 
 
 @pytest.mark.intensive
@@ -282,7 +330,10 @@ def test_hawkes_batch_fit_replay(process_data, cross):
     fitted = result.temporal
     mask, _ = prepare_batches(times, dims)
     assert isinstance(fitted, HawkesFit)
-    np.testing.assert_allclose(result.batch.mean_sizes, [5 / 3, 5 / 4, 1.])
+    np.testing.assert_allclose(
+        result.batch.mean_sizes,
+        [5 / 3, 5 / 4, 1.],
+    )
     event, integral, terminal = excitation_terms(
         *prepare_excitation(
             times, dims, starts,

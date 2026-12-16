@@ -29,7 +29,9 @@ from stochasticity_engine.mechanisms.computation import (
 def test_stability_gradient(matrix):
     assert check_grad(
         lambda p: _spectral_radius(p.reshape(matrix.shape)),
-        lambda p: _spectral_radius_gradient(p.reshape(matrix.shape)).ravel(),
+        lambda p: (
+            _spectral_radius_gradient(p.reshape(matrix.shape)).ravel()
+        ),
         matrix.ravel(),
     ) < 1e-6
 
@@ -134,8 +136,11 @@ def test_sparse_compensator(profile, scale):
         slopes.indptr,
     )
     change = (slopes @ params) * hours
-    weights = np.log(hours) + values @ params + np.maximum(change, 0.) + np.log(
-        exprel(-np.abs(change)),
+    weights = (
+        np.log(hours)
+        + values @ params
+        + np.maximum(change, 0.)
+        + np.log(exprel(-np.abs(change)))
     )
     peak = np.full(3, -np.inf)
     np.maximum.at(peak, dimensions, weights)
@@ -146,10 +151,18 @@ def test_sparse_compensator(profile, scale):
     expected = weights * (counts / sums)[dimensions]
     # Stable first moment of the exponential tilt, including large negative slopes.
     fraction = hyp1f1(2., 3., change) / (2 * exprel(change))
-    gradient = values.T @ expected + slopes.T @ (expected * hours * fraction)
+    gradient = (
+        values.T @ expected
+        + slopes.T @ (expected * hours * fraction)
+    )
 
     for actual, reference in zip(result, (log_totals, gradient, counts)):
-        np.testing.assert_allclose(actual, reference, rtol=1e-10, atol=1e-10)
+        np.testing.assert_allclose(
+            actual,
+            reference,
+            rtol=1e-10,
+            atol=1e-10,
+        )
 
 
 def test_exposure_rates_preserve_small_active_rates():

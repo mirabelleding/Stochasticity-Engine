@@ -26,7 +26,11 @@ from stochasticity_engine.mechanisms.trend import elapsed_hours
 
 
 def test_generator_and_stationarity():
-    q = generator(np.array([[0., 2., 1.], [3., 0., 4.], [1., 2., 0.]]))
+    q = generator(np.array([
+        [0., 2., 1.],
+        [3., 0., 4.],
+        [1., 2., 0.],
+    ]))
     p = stationary_distribution(q)
     np.testing.assert_allclose(q.sum(axis=1), 0.)
     np.testing.assert_allclose(p @ q, 0., atol=1e-14)
@@ -39,7 +43,12 @@ def test_filter_matches_matrix_product():
     p = np.array([.6, .4])
     durations = np.array([2., 4., 1.])
     hazards = np.array([[.3, 1.5], [0., 0.], [.2, 1.]])
-    emissions = np.log(np.array([[.2, 1.], [.8, .3], [1., 1.], [.3, 2.]]))
+    emissions = np.log(np.array([
+        [.2, 1.],
+        [.8, .3],
+        [1., 1.],
+        [.3, 2.],
+    ]))
     mass = p * np.exp(emissions[0])
 
     for dt, h, emission in zip(durations, hazards, emissions[1:]):
@@ -71,7 +80,12 @@ def test_long_exposure_no_underflow():
     q = generator(np.array([[0., .4], [.2, 0.]]))
     p = stationary_distribution(q)
     h = np.array([[1., 2.]])
-    ll, terminal = filter_states(q, p, np.array([10000.]), h, np.zeros((2, 2)))
+    ll, terminal = filter_states(
+        q, p,
+        np.array([10000.]),
+        h,
+        np.zeros((2, 2)),
+    )
     assert np.isfinite(ll) and ll < -10000
     assert terminal.sum() == pytest.approx(1.)
 
@@ -171,7 +185,10 @@ def test_large_hazard_contrast():
         rtol=1e-11,
         atol=1e-13,
     ).y[:, -1]
-    expected = np.log(reference.sum()) - 100. * np.expm1(slope) / slope
+    expected = (
+        np.log(reference.sum())
+        - 100. * np.expm1(slope) / slope
+    )
     likelihood, states = filter_states(
         q, initial, np.array([1.]), hazard[None],
         np.zeros((2, 2)),
@@ -217,7 +234,12 @@ def test_latent_interval_slopes(slopes):
     q = np.array([[-.3, .3], [.2, -.2]])
     durations = np.array([2., 1.5, 4.])
     hazards = np.array([[.3, .8], [.5, 1.2], [.2, .6]])
-    emissions = np.array([[0., 0.], [-.3, .2], [.1, -.2], [0., 0.]])
+    emissions = np.array([
+        [0., 0.],
+        [-.3, .2],
+        [.1, -.2],
+        [0., 0.],
+    ])
     initial = stationary_distribution(q)
 
     def likelihood(x):
@@ -233,12 +255,20 @@ def test_latent_interval_slopes(slopes):
         slope=slopes,
         trend=True,
     )
-    assert result.log_likelihood == pytest.approx(likelihood(slopes), abs=1e-7)
+    assert result.log_likelihood == pytest.approx(
+        likelihood(slopes),
+        abs=1e-7,
+    )
     numerical = np.array([
         (likelihood(slopes + step) - likelihood(slopes - step)) / 2e-5
         for step in 1e-5 * np.eye(3)
     ])
-    np.testing.assert_allclose(result.slope, numerical, atol=2e-5, rtol=2e-5)
+    np.testing.assert_allclose(
+        result.slope,
+        numerical,
+        atol=2e-5,
+        rtol=2e-5,
+    )
 
 
 @pytest.mark.parametrize("states", (2, 3, 4))
@@ -258,7 +288,10 @@ def test_step_agreement(states):
         np.max(np.abs(whole - refined), axis=(1, 2))
         <= 1e-8 * np.max(np.abs(refined), axis=(1, 2))
     )
-    np.testing.assert_array_equal(_step_agreement(coarse, fine), expected)
+    np.testing.assert_array_equal(
+        _step_agreement(coarse, fine),
+        expected,
+    )
 
 
 @pytest.mark.parametrize("slope", (-.3, 0., .25))
@@ -282,11 +315,16 @@ def test_filter_gradient_matches_reference(slope):
         slope=slope,
     )
     assert result.log_likelihood == pytest.approx(expected, abs=1e-7)
-    np.testing.assert_allclose(result.emissions.sum(axis=1), 1., atol=1e-10)
+    np.testing.assert_allclose(
+        result.emissions.sum(axis=1),
+        1.,
+        atol=1e-10,
+    )
 
     def likelihood(s):
         ll, _ = filter_states(
-            q, stationary_distribution(q), durations, hazards, emissions,
+            q, stationary_distribution(q),
+            durations, hazards, emissions,
             slope=s,
         )
 
@@ -297,7 +335,11 @@ def test_filter_gradient_matches_reference(slope):
         likelihood(slope + step)
         - likelihood(slope - step)
     )) / (2 * step)
-    assert result.slope == pytest.approx(expected_slope, rel=2e-5, abs=1e-5)
+    assert result.slope == pytest.approx(
+        expected_slope,
+        rel=2e-5,
+        abs=1e-5,
+    )
 
 
 @pytest.mark.parametrize("common", (100., 1e6))
@@ -332,7 +374,10 @@ def test_gradient_large_common_hazard(common):
 ])
 def test_interval_gradient(states, slopes):
     rng = np.random.default_rng(7)
-    q = generator(rng.uniform(.02, .3, (states, states)) * (1 - np.eye(states)))
+    q = generator(
+        rng.uniform(.02, .3, (states, states))
+        * (1 - np.eye(states))
+    )
     durations = np.array([.5, 2., 1., 3., 2.])
     hazards = rng.uniform(.1, .5, (len(durations), states))
     hazards[2] = 0.
@@ -362,7 +407,11 @@ def test_interval_gradient(states, slopes):
         likelihood(q, hazards, slopes),
         abs=1e-7,
     )
-    np.testing.assert_allclose(result.emissions.sum(axis=1), 1., atol=1e-10)
+    np.testing.assert_allclose(
+        result.emissions.sum(axis=1),
+        1.,
+        atol=1e-10,
+    )
     step = 1e-5
 
     for i in range(len(slopes)):
@@ -371,7 +420,11 @@ def test_interval_gradient(states, slopes):
             likelihood(q, hazards, slopes + delta)
             - likelihood(q, hazards, slopes - delta)
         ) / (2 * step)
-        assert result.slope[i] == pytest.approx(numerical, abs=2e-5, rel=2e-5)
+        assert result.slope[i] == pytest.approx(
+            numerical,
+            abs=2e-5,
+            rel=2e-5,
+        )
 
     for i, j in product(range(len(hazards)), range(states)):
         delta = np.zeros_like(hazards)
@@ -397,13 +450,23 @@ def test_interval_gradient(states, slopes):
             - likelihood(q - delta, hazards, slopes)
         ) / (2 * step)
         analytical = result.generator[i, j] - result.generator[i, i]
-        assert analytical == pytest.approx(numerical, abs=2e-5, rel=2e-5)
+        assert analytical == pytest.approx(
+            numerical,
+            abs=2e-5,
+            rel=2e-5,
+        )
 
 
 def test_constant_intervals_use_single_exact_step():
     q = generator(np.array([[0., .1], [.2, 0.]]))
     durations = np.ones(5)
-    relative = np.array([[0., .3], [0., .3], [0., 0.], [0., .3], [0., .3]])
+    relative = np.array([
+        [0., .3],
+        [0., .3],
+        [0., 0.],
+        [0., .3],
+        [0., .3],
+    ])
     slopes = np.array([0., .1, 0., -.1, 0.])
     rows, _, transitions, _, _, _ = _propagators(
         q, relative, durations, slopes, True,
@@ -447,7 +510,10 @@ def make_design(trend, periodicity=None, changepoints=None):
 def test_nonlinear_latent_gradient(trend):
     design = make_design(trend)
     boundaries = np.unique(
-        np.r_[times([0., 3., 8.]), design.boundaries(times(0), times(8))],
+        np.r_[
+            times([0., 3., 8.]),
+            design.boundaries(times(0), times(8)),
+        ],
     )
     event = np.searchsorted(boundaries, times(3.))
     durations = elapsed_hours(boundaries[1:], boundaries[:-1])
@@ -479,9 +545,7 @@ def test_nonlinear_latent_gradient(trend):
 
         return filter_states(
             q,
-            stationary_distribution(
-                q,
-            ),
+            stationary_distribution(q),
             durations,
             hazards,
             emissions,
@@ -494,4 +558,9 @@ def test_nonlinear_latent_gradient(trend):
         (evaluate(params + step) - evaluate(params - step)) / 2e-5
         for step in 1e-5 * np.eye(design.size)
     ])
-    np.testing.assert_allclose(derivative, numerical, atol=2e-5, rtol=2e-5)
+    np.testing.assert_allclose(
+        derivative,
+        numerical,
+        atol=2e-5,
+        rtol=2e-5,
+    )

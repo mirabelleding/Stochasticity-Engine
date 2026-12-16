@@ -16,14 +16,21 @@ def test_composed_summary_plot_smoke(summary):
     params = np.r_[np.zeros(31), .2, -.3]
     q = np.array([[-.1, .1], [.2, -.2]])
     alpha = np.array([[.1, .2], [.3, .1]])
-    probabilities = np.array([[[.2, .8], [.3, .7]], [[.6, .4], [.1, .9]]])
+    probabilities = np.array([
+        [[.2, .8], [.3, .7]],
+        [[.6, .4], [.1, .9]],
+    ])
     temporal = LatentFit(
         np.array([.4, .8]), params, q, np.array([1., 2.]),
         (probabilities,), alpha, 1., np.zeros(2), -12., -10.,
         np.array([ORIGIN, END]), np.array([[.5, .5], [.3, .7]]),
         ORIGIN, 10., None,
     )
-    batch = BatchFit(np.array([1, 2]), np.array([[0., 1.], [1., 0.]]), 0.)
+    batch = BatchFit(
+        np.array([1, 2]),
+        np.array([[0., 1.], [1., 0.]]),
+        0.,
+    )
     marks = {"score": MarkDistribution(("1", "2"), probabilities)}
     result = summary(
         temporal,
@@ -60,7 +67,8 @@ def test_univariate_summary_plot_smoke(modulate_marks):
     batch = BatchFit(np.array([1, 2]), np.array([[.5, .5]]), 0.)
     fitted = ProcessFit(
         (None,), END, 6, 4, temporal,
-        {"score": MarkDistribution(("1", "2"), probabilities)}, batch, 0.,
+        {"score": MarkDistribution(("1", "2"), probabilities)},
+        batch, 0.,
     )
     result = build_summary(
         fitted,

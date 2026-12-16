@@ -47,7 +47,8 @@ def test_design_integral_without_gradient():
     starts = np.array([np.datetime64("2026-01-05T00:00", "us")])
     ends = starts + np.timedelta64(8, "h")
     design = BaselineDesign.create(
-        starts, ends, Calendar(components=("hour",)), LinearTrend(), None,
+        starts, ends,
+        Calendar(components=("hour",)), LinearTrend(), None,
     )
     integrate, _, _ = prepare_baseline_integral(
         starts, ends, np.array([0]), np.array([2.]),
@@ -82,7 +83,11 @@ def design(periodicity=None, trend=None, changepoints=None):
 )
 def test_changepoint_basis(effect, size):
     fitted = design(
-        changepoints=ChangePoint(times([2]), effect=effect, regularization=2.),
+        changepoints=ChangePoint(
+            times([2]),
+            effect=effect,
+            regularization=2.,
+        ),
     )
     values, slopes = fitted.matrices(times([0, 2, 4, 8, 10]))
     level = [0, 1, 1, 1, 1]
@@ -92,14 +97,20 @@ def test_changepoint_basis(effect, size):
         "slope": [hinge],
         "both": [level, hinge],
     }[effect]
-    np.testing.assert_allclose(values.toarray(), np.asarray(expected).T)
+    np.testing.assert_allclose(
+        values.toarray(),
+        np.asarray(expected).T,
+    )
     slope = [0, 1/8, 1/8, 1/8, 1/8]
     expected = {
         "level": [[0]*5],
         "slope": [slope],
         "both": [[0]*5, slope],
     }[effect]
-    np.testing.assert_allclose(slopes.toarray(), np.asarray(expected).T)
+    np.testing.assert_allclose(
+        slopes.toarray(),
+        np.asarray(expected).T,
+    )
     assert fitted.n_parameters == size
     penalty, gradient = fitted.penalty(np.ones(size))
     assert penalty == pytest.approx(size)
@@ -107,13 +118,21 @@ def test_changepoint_basis(effect, size):
 
 
 @pytest.mark.parametrize("trend,values,slopes", [
-    (LinearTrend(regularization=1.), [.0, .25, .5, 1., 1.25], [1/8]*5),
-    (CappedLinearTrend(
-        cap=times(4),
-        regularization=1.,
-    ), [.0, .25, .5, .5, .5], [1/8, 1/8, 0, 0, 0]),
-    (PiecewiseLinearTrend(knots=times([4]), regularization=1.),
-     [0, .25, .5, 2., 2.75], [1/8, 1/8, 3/8, 3/8, 3/8]),
+    (
+        LinearTrend(regularization=1.),
+        [.0, .25, .5, 1., 1.25],
+        [1 / 8] * 5,
+    ),
+    (
+        CappedLinearTrend(cap=times(4), regularization=1.),
+        [.0, .25, .5, .5, .5],
+        [1 / 8, 1 / 8, 0, 0, 0],
+    ),
+    (
+        PiecewiseLinearTrend(knots=times([4]), regularization=1.),
+        [0, .25, .5, 2., 2.75],
+        [1 / 8, 1 / 8, 3 / 8, 3 / 8, 3 / 8],
+    ),
 ])
 def test_trend_basis(trend, values, slopes):
     fitted = design(trend=trend)
@@ -124,8 +143,11 @@ def test_trend_basis(trend, values, slopes):
 
 
 @pytest.mark.parametrize("components,parameters", [
-    (("hour",), 23), (("weekday",), 6), (("month",), 11),
-    (("weekday", "hour", "month"), 40), (("weekhour", "month"), 178),
+    (("hour",), 23),
+    (("weekday",), 6),
+    (("month",), 11),
+    (("weekday", "hour", "month"), 40),
+    (("weekhour", "month"), 178),
 ])
 def test_calendar_components(components, parameters):
     fitted = design(
@@ -179,7 +201,8 @@ def test_month_boundary_and_subhour_knot():
     lambda: design(trend=CappedLinearTrend(cap=times(8))),
     lambda: design(
         trend=PiecewiseLinearTrend(knots=times([2])),
-                   changepoints=ChangePoint(times([2]), effect="slope")),
+        changepoints=ChangePoint(times([2]), effect="slope"),
+    ),
 ])
 def test_invalid_baseline_design(bad):
     with pytest.raises(ValueError):
@@ -194,7 +217,13 @@ def test_integral_and_gradient():
     )
     starts, ends, dims = times([0, 1]), times([7, 8]), np.arange(2)
     totals = np.array([2., 3.])
-    evaluate, _, _ = prepare_design_integral(fitted, starts, ends, dims, totals)
+    evaluate, _, _ = prepare_design_integral(
+        fitted,
+        starts,
+        ends,
+        dims,
+        totals,
+    )
     params = np.random.default_rng(7).normal(0, .2, fitted.size)
     log_totals, gradient, _ = evaluate(params)
     expected = []
@@ -206,14 +235,25 @@ def test_integral_and_gradient():
             # Calendar boundaries are on the hour. Trend and changepoint knots here are too.
             v, m = fitted.matrices(times([h]))
             level, slope = (v @ params).item(), (m @ params).item()
-            integral += quad(lambda t: np.exp(level + slope*t), 0, 1)[0]
+            integral += quad(
+                lambda t: np.exp(level + slope * t),
+                0, 1,
+            )[0]
 
         expected.append(integral)
 
     np.testing.assert_allclose(np.exp(log_totals), expected)
-    numerical = approx_fprime(params, lambda x: totals @ evaluate(x)[0], 1e-6)
+    numerical = approx_fprime(
+        params,
+        lambda x: totals @ evaluate(x)[0],
+        1e-6,
+    )
     np.testing.assert_allclose(gradient, numerical, atol=2e-6)
     penalty, grad = fitted.penalty(params)
-    numerical = approx_fprime(params, lambda x: fitted.penalty(x)[0], 1e-6)
+    numerical = approx_fprime(
+        params,
+        lambda x: fitted.penalty(x)[0],
+        1e-6,
+    )
     np.testing.assert_allclose(grad, numerical, atol=3e-6)
     assert penalty > 0.

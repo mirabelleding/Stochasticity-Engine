@@ -30,13 +30,19 @@ def test_changepoint_index():
 def test_split_exposure_conservation(cuts):
     starts, ends = hours([0, 4, 2]), hours([2, 6, 6])
     dimensions = np.array([0, 0, 1])
-    a, b, d, regimes = split_exposure(starts, ends, dimensions, hours(cuts))
+    a, b, d, regimes = split_exposure(
+        starts, ends, dimensions,
+        hours(cuts),
+    )
     np.testing.assert_array_equal(
         np.bincount(d, weights=(b-a)/np.timedelta64(1, "h")),
         [4, 4],
     )
     assert np.all(a < b)
-    np.testing.assert_array_equal(regimes, changepoint_index(a, hours(cuts)))
+    np.testing.assert_array_equal(
+        regimes,
+        changepoint_index(a, hours(cuts)),
+    )
     np.testing.assert_array_equal(
         regimes,
         np.searchsorted(hours(cuts), b, side="left"),
@@ -70,9 +76,13 @@ def test_trend_changepoint_likelihood(slope):
     effects = np.array([0., np.log(2.), np.log(.5)])
     starts, ends = hours([0, 5, 1, 0]), hours([3, 7, 6, 7])
     interval_dimensions = np.array([0, 0, 1, 2])
-    event_times, event_dimensions = hours([0, 2, 6, 4]), np.array([0, 0, 0, 1])
+    event_times, event_dimensions = (
+        hours([0, 2, 6, 4]),
+        np.array([0, 0, 0, 1]),
+    )
     evaluate, totals, origin, scale = prepare_deterministic(
-        event_times, event_dimensions, starts, ends, interval_dimensions, 3,
+        event_times, event_dimensions,
+        starts, ends, interval_dimensions, 3,
         trend=True,
         changepoints=cuts,
     )
@@ -87,13 +97,18 @@ def test_trend_changepoint_likelihood(slope):
     ):
         reference[dim] += quad(
             lambda t: np.exp(
-                slope * t + effects[np.searchsorted([2, 4], t, side="right")],
+                slope * t
+                + effects[np.searchsorted([2, 4], t, side="right")],
             ),
             a, b,
             points=[c for c in (2, 4) if a < c < b],
         )[0]
 
-    np.testing.assert_allclose(np.exp(log_exposure), reference, rtol=1e-12)
+    np.testing.assert_allclose(
+        np.exp(log_exposure),
+        reference,
+        rtol=1e-12,
+    )
     event_hours = elapsed_hours(event_times, origin)
     log_multiplier = slope * event_hours + effects[np.searchsorted(
         [2, 4],

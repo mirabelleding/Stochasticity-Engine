@@ -34,7 +34,10 @@ def test_empirical_smoothing():
     np.testing.assert_array_equal(batch.sizes, [1, 2, 3, 4])
     np.testing.assert_allclose(
         batch.probabilities,
-        [[2.5/4, .5/4, .5/4, .5/4], [.5/3, .5/3, 1.5/3, .5/3]],
+        [
+            [2.5 / 4, .5 / 4, .5 / 4, .5 / 4],
+            [.5 / 3, .5 / 3, 1.5 / 3, .5 / 3],
+        ],
     )
     np.testing.assert_allclose(
         batch.mean_sizes,
@@ -72,7 +75,10 @@ def test_parametric_batch_fit(distribution, reference, expected):
         reference.mean(expected) + shift,
     )
     assert np.isfinite(
-        batch.log_probabilities(np.array([100, 100]), np.array([0, 1])),
+        batch.log_probabilities(
+            np.array([100, 100]),
+            np.array([0, 1]),
+        ),
     ).all()
     assert batch.log_likelihood == pytest.approx(
         batch.log_probabilities(sizes, dimensions).sum(),
@@ -84,7 +90,10 @@ def test_parametric_batch_fit(distribution, reference, expected):
 def test_unregularized_singletons(distribution):
     batch = fit_batch_sizes(
         np.ones(3, dtype=int), np.zeros(3, dtype=int), 1,
-        specification=BatchArrival(distribution=distribution, smoothing=0.),
+        specification=BatchArrival(
+            distribution=distribution,
+            smoothing=0.,
+        ),
     )
     np.testing.assert_allclose(batch.mean_sizes, 1.)
     assert batch.log_likelihood == 0.
@@ -132,7 +141,11 @@ def test_batches(data):
     np.testing.assert_array_equal(fitted.sizes, [1, 2])
     np.testing.assert_allclose(
         fitted.probabilities,
-        [[1/3, 2/3], [3/4, 1/4], [0, 0]],
+        [
+            [1 / 3, 2 / 3],
+            [3 / 4, 1 / 4],
+            [0, 0],
+        ],
     )
     assert fitted.log_likelihood == pytest.approx(
         np.log(1/3) + 2*np.log(2/3) + 3*np.log(3/4) + np.log(1/4),

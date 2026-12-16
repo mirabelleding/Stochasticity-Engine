@@ -141,7 +141,11 @@ def test_unexpected_errors_propagate(records, monkeypatch):
 def test_deterministic_fit_remains_strict(records, monkeypatch):
 
     result = failure().attempts[0]
-    monkeypatch.setattr(deterministic, "minimize", lambda *args, **kwargs: result)
+    monkeypatch.setattr(
+        deterministic,
+        "minimize",
+        lambda *args, **kwargs: result,
+    )
 
     with pytest.raises(ConvergenceError, match="status=4"):
         TemporalPointProcess(

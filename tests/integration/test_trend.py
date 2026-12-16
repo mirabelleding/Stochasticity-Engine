@@ -89,7 +89,10 @@ def test_nonlinear_fit_replay_and_hourly_forecast(trend):
 @pytest.mark.intensive
 def test_nonlinear_optimizer_and_summary(mocked_trials):
     records = pl.DataFrame({"time": times([1, 2, 3, 6])})
-    exposure = pl.DataFrame({"start": times([0]), "end": times([8])})
+    exposure = pl.DataFrame({
+        "start": times([0]),
+        "end": times([8]),
+    })
     optimizer = ModelOptimizer(
         records, exposure,
         timestamp="time",
@@ -111,4 +114,7 @@ def test_nonlinear_optimizer_and_summary(mocked_trials):
         statistics = summary.sections["Model Statistics"]
         assert statistics["trend_form"] == type(trend).__name__
         assert statistics["trend_log_error_bound"] >= 0.
-        assert "log_slope_per_hour" not in summary.sections["Trend Parameters"]
+        assert (
+            "log_slope_per_hour"
+            not in summary.sections["Trend Parameters"]
+        )

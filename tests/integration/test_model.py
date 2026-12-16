@@ -48,8 +48,14 @@ def test_public_evaluation_and_split():
     )
     assert split.train_occurrences.height == 2
     assert split.test_occurrences.height == 2
-    assert split.train_exposure["end"].to_numpy()[0] == evaluation_times(4)
-    assert split.test_exposure["start"].to_numpy()[0] == evaluation_times(4)
+    assert (
+        split.train_exposure["end"].to_numpy()[0]
+        == evaluation_times(4)
+    )
+    assert (
+        split.test_exposure["start"].to_numpy()[0]
+        == evaluation_times(4)
+    )
     assert split.train_occurrences.schema["mark"] == pl.String
     model = TemporalPointProcess(
         split.train_occurrences, split.train_exposure,
@@ -70,7 +76,10 @@ def test_public_evaluation_and_split():
     assert metrics.aic is not None
     assert metrics.bic is not None
     assert not hasattr(model, "score")
-    assert model.summary().sections["Model Statistics"]["exposure_hours"] == 4.
+    assert (
+        model.summary().sections["Model Statistics"]["exposure_hours"]
+        == 4.
+    )
 
     for arguments in (
         (split.test_occurrences, None),
@@ -78,7 +87,10 @@ def test_public_evaluation_and_split():
     ):
         with pytest.raises(ValueError, match="Supply both"):
             model.evaluate(*arguments)
-    empty = model.evaluate(split.test_occurrences.head(0), split.test_exposure)
+    empty = model.evaluate(
+        split.test_occurrences.head(0),
+        split.test_exposure,
+    )
     assert empty.log_likelihood == pytest.approx(-2.)
     optimizer = ModelOptimizer(
         occurrences, exposure,
@@ -129,7 +141,9 @@ def test_evaluate_open_exposure(monkeypatch, events):
     })
     score = model.evaluate(occurrences, exposure)
     assert score.exposure_hours == 4.
-    assert score.log_likelihood == pytest.approx(len(events) * np.log(.5) - 2)
+    assert score.log_likelihood == pytest.approx(
+        len(events) * np.log(.5) - 2,
+    )
 
 
 OPTIONS_ORIGIN = np.datetime64("2026-01-05T00:00", "us")
@@ -175,12 +189,19 @@ def test_explicit_support_and_smoothing():
         [2.5 / 5.5, 2.5 / 5.5, .5 / 5.5],
     )
     score = model.evaluate(split.test_occurrences, split.test_exposure)
-    assert score.mark_log_likelihood == pytest.approx(2 * np.log(.5 / 5.5))
+    assert score.mark_log_likelihood == pytest.approx(
+        2 * np.log(.5 / 5.5),
+    )
 
 
 @pytest.mark.parametrize(
     "support",
-    [{"unknown": [1]}, {"mark": [1]}, {"mark": [1, 1, 2]}, {"mark": []}],
+    [
+        {"unknown": [1]},
+        {"mark": [1]},
+        {"mark": [1, 1, 2]},
+        {"mark": []},
+    ],
 )
 def test_invalid_support(support):
     occurrences, exposure = options_data()
@@ -202,8 +223,14 @@ END = FORECAST_ORIGIN + np.timedelta64(4, "h")
 def test_public_api():
 
     model = TemporalPointProcess(
-        {"time": ["2026-01-04 22:00", "2026-01-04 22:00", "2026-01-04 23:00"],
-         "subject": ["a", "a", "a"], "mark": ["x", "y", "x"]},
+        {
+            "time": [
+                "2026-01-04 22:00", "2026-01-04 22:00",
+                "2026-01-04 23:00",
+            ],
+            "subject": ["a", "a", "a"],
+            "mark": ["x", "y", "x"],
+        },
         {
             "subject": ["a"],
             "start": ["2026-01-04 21:00"],
@@ -214,12 +241,19 @@ def test_public_api():
         marks="mark",
         batch=BatchArrival(),
     ).fit()
-    forecast = model.predict(FORECAST_ORIGIN, END, n_simulations=20, seed=1)
+    forecast = model.predict(
+        FORECAST_ORIGIN, END,
+        n_simulations=20,
+        seed=1,
+    )
     assert forecast.pmf.sum() == pytest.approx(1.)
     simulation = model.simulate(FORECAST_ORIGIN, END, seed=1)
     assert isinstance(simulation, pl.DataFrame)
     assert simulation.columns == ["time", "subject", "mark"]
-    assert simulation.schema["mark"] == model.inputs.occurrences.schema["mark"]
+    assert (
+        simulation.schema["mark"]
+        == model.inputs.occurrences.schema["mark"]
+    )
 
 
 PROCESS_ORIGIN = np.datetime64("2026-01-05T00:00", "m")
@@ -251,7 +285,9 @@ def process_data():
 
 @pytest.mark.intensive
 def test_latent_hawkes_batch_dispatch():
-    times = timestamps([1., 1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2])
+    times = timestamps(
+        [1., 1., 2., 2.1, 2.2, 2.5, 12., 18., 19., 19.1, 19.2],
+    )
     dims = np.array([0, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
     starts, ends = timestamps([0, 0]), timestamps([20, 20])
     result = fit_process(
@@ -272,7 +308,10 @@ def test_latent_hawkes_batch_dispatch():
 
 def test_model_with_polars():
     occurrences = pl.DataFrame({
-        "time": ["2026-01-05 01:00", "2026-01-05 01:00", "2026-01-05 03:00"],
+        "time": [
+            "2026-01-05 01:00", "2026-01-05 01:00",
+            "2026-01-05 03:00",
+        ],
         "sensor": ["A", "A", "B"],
         "severity": pl.Series(
             ["high", "low", "high"],
@@ -299,7 +338,10 @@ def test_model_with_polars():
     assert model.result.dimensions == ("A", "B", "C")
     assert model.result.n_occurrences == 3
     assert model.result.n_arrivals == 2
-    np.testing.assert_allclose(model.result.temporal.rates, [.25, .25, 0.])
+    np.testing.assert_allclose(
+        model.result.temporal.rates,
+        [.25, .25, 0.],
+    )
     np.testing.assert_allclose(
         model.result.marks["severity"].probabilities,
         [[.5, .5, 0.], [0., 1., 0.], [0., 0., 0.]],
@@ -310,7 +352,11 @@ def test_invalid_public_configuration():
     process_data = {"time": ["2026-01-05 01:00", "2026-01-05 02:00"]}
 
     with pytest.raises(TypeError, match="trend"):
-        TemporalPointProcess(process_data, timestamp="time", trend=True)
+        TemporalPointProcess(
+            process_data,
+            timestamp="time",
+            trend=True,
+        )
 
     with pytest.raises(ValueError, match="observed marks"):
         TemporalPointProcess(
@@ -327,7 +373,10 @@ def test_model_inferred_exposure():
     ).fit()
     assert model.result.dimensions == (None,)
     assert model.result.n_arrivals == 2
-    assert model.result.observation_end == np.datetime64("2026-01-05T03:00:01")
+    assert (
+        model.result.observation_end
+        == np.datetime64("2026-01-05T03:00:01")
+    )
     np.testing.assert_allclose(
         model.result.temporal.rates, [2 / (2 + 1 / 3600)],
     )
