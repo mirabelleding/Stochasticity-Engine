@@ -1,6 +1,7 @@
 project:
   title: Stochasticity-Engine
   namespace: MI77-LAB
+  namespace_url: https://github.com/mirabelleding
   repository: auto
   revision: null
 
@@ -19,3 +20,4 @@ source:
 
 output: build/websitize
 theme: mi77
+attribution: true
