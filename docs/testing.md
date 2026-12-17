@@ -50,4 +50,4 @@ Useful pytest options:
 
 ## Continuous integration
 
-`lib-tests.yml` runs the library suite across Python 3.11–3.14, including intensive tests and coverage reporting.
+`tests.yml` runs the library suite across Python 3.11–3.14, including intensive tests and coverage reporting.
