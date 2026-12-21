@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "Stochasticity-Engine"
 version = "0.2.0"
-description = "A composable framework for statistical inference, simulation and probabilistic forecasting of temporal point processes."
+description = "Composable computational framework for the modelling, simulation and investigation of stochastic phenomena."
 readme = "README.md"
 requires-python = ">=3.11"
 
@@ -38,7 +38,11 @@ dev = [
 ]
 
 [project.urls]
+Homepage = "https://mirabelleding.github.io/Stochasticity-Engine/"
+Documentation = "https://mirabelleding.github.io/Stochasticity-Engine/"
 Repository = "https://github.com/mirabelleding/Stochasticity-Engine"
+Issues = "https://github.com/mirabelleding/Stochasticity-Engine/issues"
+Changelog = "https://github.com/mirabelleding/Stochasticity-Engine/releases"
 
 [tool.setuptools.packages.find]
 where = ["."]
